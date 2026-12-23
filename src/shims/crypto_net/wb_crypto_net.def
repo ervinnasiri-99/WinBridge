@@ -1,0 +1,18 @@
+LIBRARY wb_crypto_net
+EXPORTS
+    BCryptCreateHash                 = WbBCryptCreateHash
+    BCryptHashData                   = WbBCryptHashData
+    BCryptFinishHash                 = WbBCryptFinishHash
+    BCryptDestroyHash                = WbBCryptDestroyHash
+    ProcessPrng                      = WbProcessPrng
+    WinHttpWebSocketCompleteUpgrade  = WbWinHttpWebSocketCompleteUpgrade
+    WinHttpWebSocketSend             = WbWinHttpWebSocketSend
+    WinHttpWebSocketReceive          = WbWinHttpWebSocketReceive
+    WinHttpWebSocketShutdown         = WbWinHttpWebSocketShutdown
+    WinHttpWebSocketClose            = WbWinHttpWebSocketClose
+    WinHttpWebSocketQueryCloseStatus = WbWinHttpWebSocketQueryCloseStatus
+    WebAuthNGetApiVersionNumber      = WbWebAuthNGetApiVersionNumber
+    WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable = WbWebAuthNIsUserVerifyingPlatformAuthenticatorAvailable
+    WebAuthNGetErrorName             = WbWebAuthNGetErrorName
+    WbInspectRootCaStore
+    WbConfigureTls12Defaults

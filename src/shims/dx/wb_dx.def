@@ -1,0 +1,13 @@
+LIBRARY wb_dx
+EXPORTS
+    DXCoreCreateAdapterFactory           = WbDXCoreCreateAdapterFactory
+    CreateDirect3D11DeviceFromDXGIDevice = WbCreateDirect3D11DeviceFromDXGIDevice
+    DCompositionCreateDevice             = WbDCompositionCreateDevice
+    DCompositionCreateDevice2            = WbDCompositionCreateDevice2
+    DCompositionCreateDevice3            = WbDCompositionCreateDevice3
+    CreateDXGIFactory2                   = WbCreateDXGIFactory2
+    D3D12CreateDevice                    = WbD3D12CreateDevice
+    D3D12GetDebugInterface               = WbD3D12GetDebugInterface
+    D3D12SerializeRootSignature          = WbD3D12SerializeRootSignature
+    MFCreateDXGIDeviceManager            = WbMFCreateDXGIDeviceManager
+    XAudio2Create                        = WbXAudio2Create

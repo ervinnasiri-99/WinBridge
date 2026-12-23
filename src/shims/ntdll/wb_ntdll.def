@@ -1,0 +1,14 @@
+LIBRARY wb_ntdll
+EXPORTS
+    RtlAddGrowableFunctionTable    = WbRtlAddGrowableFunctionTable
+    RtlGrowFunctionTable           = WbRtlGrowFunctionTable
+    RtlDeleteGrowableFunctionTable = WbRtlDeleteGrowableFunctionTable
+    RtlGetSystemTimePrecise        = WbRtlGetSystemTimePrecise
+    NtAlertThreadByThreadId        = WbNtAlertThreadByThreadId
+    NtWaitForAlertByThreadId       = WbNtWaitForAlertByThreadId
+    NtUpdateWnfStateData           = WbNtUpdateWnfStateData
+    NtQueryWnfStateData            = WbNtQueryWnfStateData
+    NtQueryWnfStateNameInformation = WbNtQueryWnfStateNameInformation
+    ApiSetQueryApiSetPresence      = WbApiSetQueryApiSetPresence
+    ApiSetQueryApiSetPresenceEx    = WbApiSetQueryApiSetPresenceEx
+    RtlGetVersion                  = WbRtlGetVersion

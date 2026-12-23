@@ -1,0 +1,21 @@
+LIBRARY wb_com_winrt
+EXPORTS
+    WindowsCreateString            = WbWindowsCreateString
+    WindowsCreateStringReference   = WbWindowsCreateStringReference
+    WindowsDeleteString            = WbWindowsDeleteString
+    WindowsDuplicateString         = WbWindowsDuplicateString
+    WindowsGetStringRawBuffer      = WbWindowsGetStringRawBuffer
+    WindowsGetStringLen            = WbWindowsGetStringLen
+    WindowsIsStringEmpty           = WbWindowsIsStringEmpty
+    WindowsCompareStringOrdinal    = WbWindowsCompareStringOrdinal
+    WindowsConcatString            = WbWindowsConcatString
+    WindowsSubstring               = WbWindowsSubstring
+    WindowsStringHasEmbeddedNull   = WbWindowsStringHasEmbeddedNull
+    RoInitialize                   = WbRoInitialize
+    RoUninitialize                 = WbRoUninitialize
+    RoGetActivationFactory         = WbRoGetActivationFactory
+    RoActivateInstance             = WbRoActivateInstance
+    RoOriginateError               = WbRoOriginateError
+    RoOriginateErrorW              = WbRoOriginateErrorW
+    CoIncrementMTAUsage            = WbCoIncrementMTAUsage
+    CoDecrementMTAUsage            = WbCoDecrementMTAUsage

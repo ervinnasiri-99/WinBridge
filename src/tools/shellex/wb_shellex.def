@@ -1,0 +1,4 @@
+LIBRARY wb_shellex
+EXPORTS
+    DllCanUnloadNow   PRIVATE
+    DllGetClassObject PRIVATE

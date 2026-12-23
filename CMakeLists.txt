@@ -1,0 +1,212 @@
+cmake_minimum_required(VERSION 3.20)
+project(WinBridge VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(WB_ARCH "x64")
+else()
+    set(WB_ARCH "x86")
+endif()
+
+message(STATUS "WinBridge v${PROJECT_VERSION} by Ervin — Target architecture: ${WB_ARCH}")
+
+# Place all build artifacts neatly in build/<preset>/bin
+set(WB_BIN_DIR "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${WB_BIN_DIR}")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${WB_BIN_DIR}")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+foreach(CFG Debug Release RelWithDebInfo MinSizeRel)
+    string(TOUPPER "${CFG}" CFG_UPPER)
+    set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${CFG_UPPER} "${WB_BIN_DIR}")
+    set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${CFG_UPPER} "${WB_BIN_DIR}")
+    set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${CFG_UPPER} "${CMAKE_BINARY_DIR}/lib")
+endforeach()
+
+# Static CRT for zero external runtime dependencies on fresh Win7/8.1 systems
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_definitions(
+        UNICODE
+        _UNICODE
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+        _CRT_SECURE_NO_WARNINGS
+        WINBRIDGE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+        WINBRIDGE_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+        WINBRIDGE_VERSION_PATCH=${PROJECT_VERSION_PATCH}
+    )
+    add_compile_options(/W4 /utf-8 /permissive-)
+endif()
+
+include_directories("${CMAKE_SOURCE_DIR}/include")
+
+# Helper macro for clean WinBridge shim DLLs
+function(wb_add_shim target_name def_file)
+    add_library(${target_name} SHARED ${ARGN} ${def_file})
+    target_include_directories(${target_name} PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    set_target_properties(${target_name} PROPERTIES PREFIX "")
+endfunction()
+
+# =============================================================================
+# 1. Early Native Core Loader (wb_loader.dll) — Pure ntdll-only, Zero CRT
+# =============================================================================
+add_library(wb_loader SHARED
+    src/loader/wb_loader.c
+    src/loader/wb_apiset_resolver.c
+    src/loader/wb_hook_engine.c
+    src/loader/wb_verspoof.c
+    src/loader/wb_log.c
+)
+set_target_properties(wb_loader PROPERTIES PREFIX "")
+if(MSVC)
+    # Zero CRT, ntdll-only imports (safe for early IFEO VerifierDlls boot)
+    target_compile_options(wb_loader PRIVATE /GS- /Oi-)
+    target_link_options(wb_loader PRIVATE
+        /NODEFAULTLIB
+        /ENTRY:WbDllMainEntry
+        /SUBSYSTEM:WINDOWS
+    )
+    target_link_libraries(wb_loader PRIVATE ntdll.lib)
+endif()
+
+# =============================================================================
+# 2. Six Modular Win10/11 Translation Shim DLLs
+# =============================================================================
+wb_add_shim(wb_ntdll src/shims/ntdll/wb_ntdll.def
+    src/shims/ntdll/wb_ntdll.c
+)
+target_link_libraries(wb_ntdll PRIVATE ntdll.lib wb_loader)
+
+wb_add_shim(wb_kernel src/shims/kernel/wb_kernel.def
+    src/shims/kernel/wb_kernel.c
+)
+target_link_libraries(wb_kernel PRIVATE ntdll.lib kernel32.lib advapi32.lib shlwapi.lib wb_loader)
+
+wb_add_shim(wb_user src/shims/user/wb_user.def
+    src/shims/user/wb_user.c
+)
+target_link_libraries(wb_user PRIVATE user32.lib gdi32.lib dwmapi.lib wb_loader)
+
+wb_add_shim(wb_com_winrt src/shims/com_winrt/wb_com_winrt.def
+    src/shims/com_winrt/wb_com_winrt.c
+)
+target_link_libraries(wb_com_winrt PRIVATE ole32.lib oleaut32.lib uuid.lib shell32.lib advapi32.lib wb_loader)
+
+wb_add_shim(wb_crypto_net src/shims/crypto_net/wb_crypto_net.def
+    src/shims/crypto_net/wb_crypto_net.c
+    src/shims/crypto_net/wb_certs.c
+)
+target_link_libraries(wb_crypto_net PRIVATE bcrypt.lib crypt32.lib winhttp.lib ws2_32.lib advapi32.lib wb_loader)
+
+wb_add_shim(wb_dx src/shims/dx/wb_dx.def
+    src/shims/dx/wb_dx.c
+)
+target_link_libraries(wb_dx PRIVATE dxgi.lib d3d11.lib ole32.lib uuid.lib wb_loader)
+
+# =============================================================================
+# 3. Optional PatchGuard-Safe Companion Kernel Driver (winbridge.sys)
+# =============================================================================
+find_path(WDK_KM_INCLUDE_DIR
+    NAMES ntddk.h
+    PATHS
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/km"
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.22621.0/km"
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.19041.0/km"
+)
+
+if(WDK_KM_INCLUDE_DIR)
+    message(STATUS "WDK detected at ${WDK_KM_INCLUDE_DIR} — building production winbridge.sys")
+    get_filename_component(WDK_VER_DIR "${WDK_KM_INCLUDE_DIR}" DIRECTORY)
+    get_filename_component(WDK_VER "${WDK_VER_DIR}" NAME)
+    set(WDK_KM_LIB_DIR "C:/Program Files (x86)/Windows Kits/10/Lib/${WDK_VER}/km/${WB_ARCH}")
+
+    add_executable(winbridge_drv src/driver/winbridge_drv.c)
+    set_target_properties(winbridge_drv PROPERTIES
+        OUTPUT_NAME "winbridge"
+        SUFFIX ".sys"
+    )
+    target_include_directories(winbridge_drv PRIVATE "${WDK_KM_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1)
+    target_compile_options(winbridge_drv PRIVATE /kernel /GS- /W4)
+    target_link_options(winbridge_drv PRIVATE
+        /DRIVER /NODEFAULTLIB /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK
+    )
+    target_link_libraries(winbridge_drv PRIVATE "${WDK_KM_LIB_DIR}/ntoskrnl.lib" "${WDK_KM_LIB_DIR}/hal.lib")
+else()
+    message(STATUS "WDK not installed — building winbridge_drv_verify object with /kernel + km_compat.h ABI verification")
+    add_library(winbridge_drv_verify OBJECT src/driver/winbridge_drv.c)
+    target_include_directories(winbridge_drv_verify PRIVATE "${CMAKE_SOURCE_DIR}/include")
+    target_compile_definitions(winbridge_drv_verify PRIVATE WB_HAS_WDK=0)
+    if(MSVC)
+        target_compile_options(winbridge_drv_verify PRIVATE /kernel /GS- /W4)
+    endif()
+endif()
+
+# Copy INF alongside binaries
+configure_file(src/driver/winbridge.inf "${WB_BIN_DIR}/winbridge.inf" COPYONLY)
+
+# =============================================================================
+# 4. Shared Tools Static Library (PE Compatibility Scanner + Config Registry)
+# =============================================================================
+add_library(wb_tools_common STATIC
+    src/tools/pe_scanner/wb_pe_scanner.cpp
+    src/tools/common/wb_config_store.cpp
+)
+target_include_directories(wb_tools_common PUBLIC "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/tools")
+target_link_libraries(wb_tools_common PUBLIC advapi32.lib shlwapi.lib)
+
+# =============================================================================
+# 5. Native Tools: Portable Runner, CLI, Zero-Bloat Win32 GUI, Shell Extension
+# =============================================================================
+add_executable(winbridge-run src/tools/runner/winbridge_run.cpp)
+target_link_libraries(winbridge-run PRIVATE wb_tools_common wb_loader advapi32.lib)
+
+add_executable(winbridge-cli src/tools/cli/winbridge_cli.cpp)
+target_link_libraries(winbridge-cli PRIVATE wb_tools_common wb_loader wb_crypto_net advapi32.lib shell32.lib)
+
+add_executable(WinBridgeMgr WIN32
+    src/tools/gui/winbridge_mgr.cpp
+    src/tools/gui/winbridge_mgr.rc
+)
+target_link_libraries(WinBridgeMgr PRIVATE
+    wb_tools_common wb_loader wb_crypto_net
+    comctl32.lib comdlg32.lib shell32.lib advapi32.lib gdi32.lib user32.lib
+)
+
+# 10-Step Fullscreen Liquid Glass Setup Wizard (Ultra-Lightweight Native WebView2 Host)
+add_executable(WinBridgeSetup WIN32
+    src/tools/setup/winbridge_setup.cpp
+    src/tools/setup/winbridge_setup.rc
+)
+target_link_libraries(WinBridgeSetup PRIVATE
+    wb_tools_common wb_loader wb_crypto_net
+    ole32.lib shell32.lib advapi32.lib user32.lib gdi32.lib ws2_32.lib shlwapi.lib
+)
+
+add_library(wb_shellex SHARED
+    src/tools/shellex/wb_shellex.cpp
+    src/tools/shellex/wb_shellex.def
+)
+set_target_properties(wb_shellex PROPERTIES PREFIX "")
+target_link_libraries(wb_shellex PRIVATE wb_tools_common comctl32.lib shell32.lib ole32.lib uuid.lib advapi32.lib user32.lib)
+
+# =============================================================================
+# 6. Automated Verification & Test Suite
+# =============================================================================
+enable_testing()
+
+add_executable(test_target_app tests/test_target_app.cpp)
+target_link_libraries(test_target_app PRIVATE kernel32.lib ntdll.lib)
+
+add_executable(test_winbridge_core tests/test_winbridge_core.cpp)
+target_link_libraries(test_winbridge_core PRIVATE
+    wb_tools_common wb_loader wb_ntdll wb_kernel wb_user wb_com_winrt wb_crypto_net wb_dx
+    ntdll.lib kernel32.lib user32.lib ole32.lib bcrypt.lib dxgi.lib
+)
+add_dependencies(test_winbridge_core test_target_app winbridge-run winbridge-cli WinBridgeSetup)
+
+add_test(NAME WinBridgeCoreAndEndToEnd COMMAND test_winbridge_core)
+set_tests_properties(WinBridgeCoreAndEndToEnd PROPERTIES WORKING_DIRECTORY "${WB_BIN_DIR}")

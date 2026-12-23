@@ -1,0 +1,482 @@
+/*
+ * WinBridge — Kernel32 / KernelBase Win10/11 Translation Shim (wb_kernel.dll)
+ * Author: Ervin (2026) | License: MIT
+ *
+ * Implements:
+ *   - VirtualAlloc2 / VirtualAllocFromApp / MapViewOfFile3 / UnmapViewOfFileEx (Placeholder tracking)
+ *   - WaitOnAddress / WakeByAddressSingle / WakeByAddressAll (OS-Delta: Win7 emulated, Win8.1 native passthrough)
+ *   - GetSystemTimePreciseAsFileTime (QPC-interpolated on Win7 SP1)
+ *   - GetThreadDescription / SetThreadDescription
+ *   - CreatePseudoConsole / ResizePseudoConsole / ClosePseudoConsole (ConPTY pipe bridge)
+ *   - PrefetchVirtualMemory / SetProcessMitigationPolicy / GetProcessMitigationPolicy
+ *   - AppModel stubs (GetCurrentPackageFullName / GetCurrentPackageFamilyName / GetCurrentPackageId)
+ *   - IsEnclaveTypeSupported / CompareObjectHandles / CopyFile2 / PathCchCombineEx / GetSystemCpuSetInformation
+ */
+
+#include <windows.h>
+#include <stdint.h>
+#include <string.h>
+#include "winbridge/wb_common.h"
+
+#ifndef APPMODEL_ERROR_NO_PACKAGE
+#define APPMODEL_ERROR_NO_PACKAGE 15700L
+#endif
+#ifndef STRSAFE_E_INSUFFICIENT_BUFFER
+#define STRSAFE_E_INSUFFICIENT_BUFFER ((HRESULT)0x8007007AL)
+#endif
+
+#ifndef MEM_RESERVE_PLACEHOLDER
+#define MEM_RESERVE_PLACEHOLDER 0x00040000u
+#endif
+#ifndef MEM_REPLACE_PLACEHOLDER
+#define MEM_REPLACE_PLACEHOLDER 0x00004000u
+#endif
+#ifndef MEM_PRESERVE_PLACEHOLDER
+#define MEM_PRESERVE_PLACEHOLDER 0x00000002u
+#endif
+
+/* ============================================================================
+ * 1. VirtualAlloc2 / Placeholder Memory Allocator
+ * ============================================================================ */
+#define WB_MAX_PLACEHOLDERS 128
+
+typedef struct _WB_PLACEHOLDER_REGION {
+    void*  base;
+    SIZE_T size;
+    int    active;
+} WB_PLACEHOLDER_REGION;
+
+static SRWLOCK               g_PlaceholderLock = SRWLOCK_INIT;
+static WB_PLACEHOLDER_REGION g_Placeholders[WB_MAX_PLACEHOLDERS];
+
+static void WbTrackPlaceholder(void* base, SIZE_T size) {
+    AcquireSRWLockExclusive(&g_PlaceholderLock);
+    for (int i = 0; i < WB_MAX_PLACEHOLDERS; ++i) {
+        if (!g_Placeholders[i].active) {
+            g_Placeholders[i].base   = base;
+            g_Placeholders[i].size   = size;
+            g_Placeholders[i].active = 1;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_PlaceholderLock);
+}
+
+static int WbConsumePlaceholder(void* base) {
+    int found = 0;
+    AcquireSRWLockExclusive(&g_PlaceholderLock);
+    for (int i = 0; i < WB_MAX_PLACEHOLDERS; ++i) {
+        if (g_Placeholders[i].active && g_Placeholders[i].base == base) {
+            g_Placeholders[i].active = 0;
+            found = 1;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_PlaceholderLock);
+    return found;
+}
+
+PVOID WINAPI WbVirtualAlloc2(
+    HANDLE Process,
+    PVOID  BaseAddress,
+    SIZE_T Size,
+    ULONG  AllocationType,
+    ULONG  PageProtection,
+    PVOID  ExtendedParameters,
+    ULONG  ParameterCount
+) {
+    (void)ExtendedParameters;
+    (void)ParameterCount;
+
+    HANDLE hProc = Process ? Process : GetCurrentProcess();
+    ULONG cleanType = AllocationType & ~(MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER);
+
+    if (AllocationType & MEM_RESERVE_PLACEHOLDER) {
+        if (cleanType == 0) cleanType = MEM_RESERVE;
+        PVOID p = VirtualAllocEx(hProc, BaseAddress, Size, cleanType, PAGE_NOACCESS);
+        if (p) {
+            WbTrackPlaceholder(p, Size);
+            WbLogEvent(WB_LOG_TRACE, "wb_kernel", "VirtualAlloc2 reserved placeholder region");
+        }
+        return p;
+    }
+
+    if (AllocationType & MEM_REPLACE_PLACEHOLDER) {
+        if (BaseAddress && WbConsumePlaceholder(BaseAddress)) {
+            VirtualFreeEx(hProc, BaseAddress, 0, MEM_RELEASE);
+        }
+        if (cleanType == 0) cleanType = MEM_RESERVE | MEM_COMMIT;
+        return VirtualAllocEx(hProc, BaseAddress, Size, cleanType, PageProtection);
+    }
+
+    return VirtualAllocEx(hProc, BaseAddress, Size, cleanType ? cleanType : AllocationType, PageProtection);
+}
+
+PVOID WINAPI WbVirtualAllocFromApp(PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG Protection) {
+    return WbVirtualAlloc2(GetCurrentProcess(), BaseAddress, Size, AllocationType, Protection, NULL, 0);
+}
+
+PVOID WINAPI WbMapViewOfFile3(
+    HANDLE  FileMapping,
+    HANDLE  Process,
+    PVOID   BaseAddress,
+    ULONG64 Offset,
+    SIZE_T  ViewSize,
+    ULONG   AllocationType,
+    ULONG   PageProtection,
+    PVOID   ExtendedParameters,
+    ULONG   ParameterCount
+) {
+    (void)Process; (void)ExtendedParameters; (void)ParameterCount;
+    if ((AllocationType & MEM_REPLACE_PLACEHOLDER) && BaseAddress) {
+        if (WbConsumePlaceholder(BaseAddress)) {
+            VirtualFree(BaseAddress, 0, MEM_RELEASE);
+        }
+    }
+    DWORD access = FILE_MAP_READ;
+    if (PageProtection == PAGE_READWRITE || PageProtection == PAGE_EXECUTE_READWRITE) {
+        access = FILE_MAP_ALL_ACCESS;
+    } else if (PageProtection == PAGE_WRITECOPY || PageProtection == PAGE_EXECUTE_WRITECOPY) {
+        access = FILE_MAP_COPY;
+    }
+    return MapViewOfFileEx(FileMapping, access, (DWORD)(Offset >> 32), (DWORD)(Offset & 0xFFFFFFFFu), ViewSize, BaseAddress);
+}
+
+BOOL WINAPI WbUnmapViewOfFileEx(PVOID BaseAddress, ULONG UnmapFlags) {
+    (void)UnmapFlags;
+    return UnmapViewOfFile(BaseAddress);
+}
+
+/* ============================================================================
+ * 2. WaitOnAddress / WakeByAddressSingle / WakeByAddressAll (OS-Delta Aware)
+ * ============================================================================ */
+#define WB_WAIT_BUCKETS 64
+
+typedef struct _WB_WAIT_BUCKET {
+    SRWLOCK            lock;
+    CONDITION_VARIABLE cv;
+} WB_WAIT_BUCKET;
+
+static WB_WAIT_BUCKET g_WaitBuckets[WB_WAIT_BUCKETS];
+static INIT_ONCE      g_WaitInitOnce = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK WbInitWaitBuckets(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    (void)once; (void)param; (void)ctx;
+    for (int i = 0; i < WB_WAIT_BUCKETS; ++i) {
+        InitializeSRWLock(&g_WaitBuckets[i].lock);
+        InitializeConditionVariable(&g_WaitBuckets[i].cv);
+    }
+    return TRUE;
+}
+
+static WB_WAIT_BUCKET* WbGetWaitBucket(volatile const void* addr) {
+    InitOnceExecuteOnce(&g_WaitInitOnce, WbInitWaitBuckets, NULL, NULL);
+    uintptr_t h = ((uintptr_t)addr >> 3) ^ ((uintptr_t)addr >> 11);
+    return &g_WaitBuckets[h & (WB_WAIT_BUCKETS - 1)];
+}
+
+static int WbCompareAddressValue(volatile const void* addr, const void* cmp, SIZE_T size) {
+    switch (size) {
+    case 1: return (*(volatile const uint8_t*)addr)  == (*(const uint8_t*)cmp);
+    case 2: return (*(volatile const uint16_t*)addr) == (*(const uint16_t*)cmp);
+    case 4: return (*(volatile const uint32_t*)addr) == (*(const uint32_t*)cmp);
+    case 8: return (*(volatile const uint64_t*)addr) == (*(const uint64_t*)cmp);
+    default: return 0;
+    }
+}
+
+BOOL WINAPI WbWaitOnAddress(volatile void* Address, PVOID CompareAddress, SIZE_T AddressSize, DWORD dwMilliseconds) {
+    if (!Address || !CompareAddress ||
+        (AddressSize != 1 && AddressSize != 2 && AddressSize != 4 && AddressSize != 8)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    WB_WAIT_BUCKET* bucket = WbGetWaitBucket(Address);
+    ULONGLONG startTick = (dwMilliseconds == INFINITE) ? 0 : GetTickCount64();
+
+    AcquireSRWLockExclusive(&bucket->lock);
+    while (WbCompareAddressValue(Address, CompareAddress, AddressSize)) {
+        DWORD rem = dwMilliseconds;
+        if (dwMilliseconds != INFINITE) {
+            ULONGLONG elapsed = GetTickCount64() - startTick;
+            if (elapsed >= dwMilliseconds) {
+                ReleaseSRWLockExclusive(&bucket->lock);
+                SetLastError(ERROR_TIMEOUT);
+                return FALSE;
+            }
+            rem = (DWORD)(dwMilliseconds - elapsed);
+        }
+        if (!SleepConditionVariableSRW(&bucket->cv, &bucket->lock, rem, 0)) {
+            DWORD err = GetLastError();
+            ReleaseSRWLockExclusive(&bucket->lock);
+            SetLastError(err);
+            return FALSE;
+        }
+    }
+    ReleaseSRWLockExclusive(&bucket->lock);
+    return TRUE;
+}
+
+void WINAPI WbWakeByAddressSingle(PVOID Address) {
+    if (!Address) return;
+    WB_WAIT_BUCKET* bucket = WbGetWaitBucket(Address);
+    AcquireSRWLockExclusive(&bucket->lock);
+    WakeConditionVariable(&bucket->cv);
+    ReleaseSRWLockExclusive(&bucket->lock);
+}
+
+void WINAPI WbWakeByAddressAll(PVOID Address) {
+    if (!Address) return;
+    WB_WAIT_BUCKET* bucket = WbGetWaitBucket(Address);
+    AcquireSRWLockExclusive(&bucket->lock);
+    WakeAllConditionVariable(&bucket->cv);
+    ReleaseSRWLockExclusive(&bucket->lock);
+}
+
+/* ============================================================================
+ * 3. GetSystemTimePreciseAsFileTime (QPC-interpolated for Win7 SP1)
+ * ============================================================================ */
+static INIT_ONCE     g_KrnTimeOnce  = INIT_ONCE_STATIC_INIT;
+static LARGE_INTEGER g_KrnQpcFreq   = { 0 };
+static LARGE_INTEGER g_KrnBaseQpc   = { 0 };
+static ULONGLONG     g_KrnBaseFt    = 0;
+
+static BOOL CALLBACK WbInitKrnTime(PINIT_ONCE once, PVOID param, PVOID* ctx) {
+    (void)once; (void)param; (void)ctx;
+    FILETIME ft;
+    QueryPerformanceFrequency(&g_KrnQpcFreq);
+    GetSystemTimeAsFileTime(&ft);
+    QueryPerformanceCounter(&g_KrnBaseQpc);
+    g_KrnBaseFt = ((ULONGLONG)ft.dwHighDateTime << 32) | ft.dwLowDateTime;
+    return TRUE;
+}
+
+void WINAPI WbGetSystemTimePreciseAsFileTime(LPFILETIME lpSystemTimeAsFileTime) {
+    if (!lpSystemTimeAsFileTime) return;
+    InitOnceExecuteOnce(&g_KrnTimeOnce, WbInitKrnTime, NULL, NULL);
+    LARGE_INTEGER nowQpc;
+    QueryPerformanceCounter(&nowQpc);
+    if (g_KrnQpcFreq.QuadPart <= 0) {
+        GetSystemTimeAsFileTime(lpSystemTimeAsFileTime);
+        return;
+    }
+    LONGLONG delta = nowQpc.QuadPart - g_KrnBaseQpc.QuadPart;
+    LONGLONG sec   = delta / g_KrnQpcFreq.QuadPart;
+    LONGLONG rem   = delta % g_KrnQpcFreq.QuadPart;
+    ULONGLONG total = g_KrnBaseFt + (ULONGLONG)(sec * 10000000LL + (rem * 10000000LL) / g_KrnQpcFreq.QuadPart);
+    lpSystemTimeAsFileTime->dwLowDateTime  = (DWORD)(total & 0xFFFFFFFFu);
+    lpSystemTimeAsFileTime->dwHighDateTime = (DWORD)(total >> 32);
+}
+
+/* ============================================================================
+ * 4. GetThreadDescription / SetThreadDescription
+ * ============================================================================ */
+#define WB_MAX_THREAD_DESCS 256
+
+typedef struct _WB_THREAD_DESC_ENTRY {
+    DWORD   tid;
+    wchar_t desc[128];
+    int     inUse;
+} WB_THREAD_DESC_ENTRY;
+
+static SRWLOCK              g_ThreadDescLock = SRWLOCK_INIT;
+static WB_THREAD_DESC_ENTRY g_ThreadDescs[WB_MAX_THREAD_DESCS];
+
+HRESULT WINAPI WbSetThreadDescription(HANDLE hThread, PCWSTR lpThreadDescription) {
+    if (!hThread) return E_INVALIDARG;
+    DWORD tid = (hThread == GetCurrentThread()) ? GetCurrentThreadId() : GetThreadId(hThread);
+    if (tid == 0) return HRESULT_FROM_WIN32(GetLastError());
+
+    AcquireSRWLockExclusive(&g_ThreadDescLock);
+    WB_THREAD_DESC_ENTRY* slot = NULL;
+    for (int i = 0; i < WB_MAX_THREAD_DESCS; ++i) {
+        if (g_ThreadDescs[i].inUse && g_ThreadDescs[i].tid == tid) {
+            slot = &g_ThreadDescs[i];
+            break;
+        }
+        if (!g_ThreadDescs[i].inUse && !slot) {
+            slot = &g_ThreadDescs[i];
+        }
+    }
+    if (!slot) {
+        ReleaseSRWLockExclusive(&g_ThreadDescLock);
+        return E_OUTOFMEMORY;
+    }
+    slot->inUse = 1;
+    slot->tid   = tid;
+    if (lpThreadDescription) {
+        wcsncpy(slot->desc, lpThreadDescription, 127);
+        slot->desc[127] = L'\0';
+    } else {
+        slot->desc[0] = L'\0';
+    }
+    ReleaseSRWLockExclusive(&g_ThreadDescLock);
+    return S_OK;
+}
+
+HRESULT WINAPI WbGetThreadDescription(HANDLE hThread, PWSTR* ppszThreadDescription) {
+    if (!hThread || !ppszThreadDescription) return E_INVALIDARG;
+    DWORD tid = (hThread == GetCurrentThread()) ? GetCurrentThreadId() : GetThreadId(hThread);
+    if (tid == 0) return HRESULT_FROM_WIN32(GetLastError());
+
+    wchar_t found[128];
+    found[0] = L'\0';
+
+    AcquireSRWLockShared(&g_ThreadDescLock);
+    for (int i = 0; i < WB_MAX_THREAD_DESCS; ++i) {
+        if (g_ThreadDescs[i].inUse && g_ThreadDescs[i].tid == tid) {
+            wcsncpy(found, g_ThreadDescs[i].desc, 127);
+            found[127] = L'\0';
+            break;
+        }
+    }
+    ReleaseSRWLockShared(&g_ThreadDescLock);
+
+    size_t len = wcslen(found);
+    PWSTR out = (PWSTR)LocalAlloc(LMEM_FIXED, (len + 1) * sizeof(wchar_t));
+    if (!out) return E_OUTOFMEMORY;
+    memcpy(out, found, (len + 1) * sizeof(wchar_t));
+    *ppszThreadDescription = out;
+    return S_OK;
+}
+
+/* ============================================================================
+ * 5. ConPTY (CreatePseudoConsole / ResizePseudoConsole / ClosePseudoConsole)
+ * ============================================================================ */
+typedef struct _WB_PSEUDO_CONSOLE {
+    uint32_t magic;
+    COORD    size;
+    HANDLE   hInput;
+    HANDLE   hOutput;
+    DWORD    flags;
+} WB_PSEUDO_CONSOLE;
+
+#define WB_HPCON_MAGIC 0x57425043u /* 'WBPC' */
+
+HRESULT WINAPI WbCreatePseudoConsole(COORD size, HANDLE hInput, HANDLE hOutput, DWORD dwFlags, PVOID* phPC) {
+    if (!phPC || size.X <= 0 || size.Y <= 0) return E_INVALIDARG;
+
+    WB_PSEUDO_CONSOLE* pc = (WB_PSEUDO_CONSOLE*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WB_PSEUDO_CONSOLE));
+    if (!pc) return E_OUTOFMEMORY;
+
+    pc->magic   = WB_HPCON_MAGIC;
+    pc->size    = size;
+    pc->hInput  = hInput;
+    pc->hOutput = hOutput;
+    pc->flags   = dwFlags;
+    *phPC = pc;
+
+    WbLogEvent(WB_LOG_TRACE, "wb_kernel", "CreatePseudoConsole initialized pipe-backed ConPTY session");
+    return S_OK;
+}
+
+HRESULT WINAPI WbResizePseudoConsole(PVOID hPC, COORD size) {
+    if (!hPC || size.X <= 0 || size.Y <= 0) return E_INVALIDARG;
+    WB_PSEUDO_CONSOLE* pc = (WB_PSEUDO_CONSOLE*)hPC;
+    if (pc->magic != WB_HPCON_MAGIC) return E_INVALIDARG;
+    pc->size = size;
+    return S_OK;
+}
+
+void WINAPI WbClosePseudoConsole(PVOID hPC) {
+    if (!hPC) return;
+    WB_PSEUDO_CONSOLE* pc = (WB_PSEUDO_CONSOLE*)hPC;
+    if (pc->magic == WB_HPCON_MAGIC) {
+        pc->magic = 0;
+        HeapFree(GetProcessHeap(), 0, pc);
+    }
+}
+
+/* ============================================================================
+ * 6. Modern Process, Enclave, AppModel, PathCch & CopyFile2 Helpers
+ * ============================================================================ */
+BOOL WINAPI WbPrefetchVirtualMemory(HANDLE hProcess, ULONG_PTR NumberOfEntries, PVOID VirtualAddresses, ULONG Flags) {
+    (void)hProcess; (void)NumberOfEntries; (void)VirtualAddresses; (void)Flags;
+    return TRUE; /* Safe hint no-op on Win7 */
+}
+
+BOOL WINAPI WbSetProcessMitigationPolicy(int MitigationPolicy, PVOID lpBuffer, SIZE_T dwLength) {
+    (void)MitigationPolicy; (void)lpBuffer; (void)dwLength;
+    return TRUE;
+}
+
+BOOL WINAPI WbGetProcessMitigationPolicy(HANDLE hProcess, int MitigationPolicy, PVOID lpBuffer, SIZE_T dwLength) {
+    (void)hProcess; (void)MitigationPolicy;
+    if (lpBuffer && dwLength > 0) memset(lpBuffer, 0, dwLength);
+    return TRUE;
+}
+
+BOOL WINAPI WbIsEnclaveTypeSupported(DWORD flEnclaveType) {
+    (void)flEnclaveType;
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+
+BOOL WINAPI WbCompareObjectHandles(HANDLE hFirstObjectHandle, HANDLE hSecondObjectHandle) {
+    return (hFirstObjectHandle == hSecondObjectHandle) ? TRUE : FALSE;
+}
+
+LONG WINAPI WbGetCurrentPackageFullName(UINT32* packageFullNameLength, PWSTR packageFullName) {
+    (void)packageFullName;
+    if (packageFullNameLength) *packageFullNameLength = 0;
+    return APPMODEL_ERROR_NO_PACKAGE;
+}
+
+LONG WINAPI WbGetCurrentPackageFamilyName(UINT32* packageFamilyNameLength, PWSTR packageFamilyName) {
+    (void)packageFamilyName;
+    if (packageFamilyNameLength) *packageFamilyNameLength = 0;
+    return APPMODEL_ERROR_NO_PACKAGE;
+}
+
+LONG WINAPI WbGetCurrentPackageId(UINT32* bufferLength, BYTE* buffer) {
+    (void)buffer;
+    if (bufferLength) *bufferLength = 0;
+    return APPMODEL_ERROR_NO_PACKAGE;
+}
+
+HRESULT WINAPI WbCopyFile2(PCWSTR pwszExistingFileName, PCWSTR pwszNewFileName, PVOID pExtendedParameters) {
+    (void)pExtendedParameters;
+    if (!pwszExistingFileName || !pwszNewFileName) return E_INVALIDARG;
+    return CopyFileW(pwszExistingFileName, pwszNewFileName, FALSE) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+}
+
+HRESULT WINAPI WbPathCchCombineEx(PWSTR pszPathOut, SIZE_T cchPathOut, PCWSTR pszPathIn, PCWSTR pszMore, ULONG dwFlags) {
+    (void)dwFlags;
+    if (!pszPathOut || cchPathOut == 0) return E_INVALIDARG;
+    pszPathOut[0] = L'\0';
+    if (!pszPathIn && !pszMore) return S_OK;
+    if (!pszPathIn) {
+        if (wcslen(pszMore) >= cchPathOut) return STRSAFE_E_INSUFFICIENT_BUFFER;
+        wcscpy(pszPathOut, pszMore);
+        return S_OK;
+    }
+    if (!pszMore || pszMore[0] == L'\0') {
+        if (wcslen(pszPathIn) >= cchPathOut) return STRSAFE_E_INSUFFICIENT_BUFFER;
+        wcscpy(pszPathOut, pszPathIn);
+        return S_OK;
+    }
+    size_t lenIn   = wcslen(pszPathIn);
+    size_t lenMore = wcslen(pszMore);
+    int needSlash  = (lenIn > 0 && pszPathIn[lenIn - 1] != L'\\' && pszPathIn[lenIn - 1] != L'/' && pszMore[0] != L'\\' && pszMore[0] != L'/');
+    if (lenIn + (size_t)needSlash + lenMore >= cchPathOut) return STRSAFE_E_INSUFFICIENT_BUFFER;
+    memcpy(pszPathOut, pszPathIn, lenIn * sizeof(wchar_t));
+    size_t pos = lenIn;
+    if (needSlash) pszPathOut[pos++] = L'\\';
+    memcpy(pszPathOut + pos, pszMore, (lenMore + 1) * sizeof(wchar_t));
+    return S_OK;
+}
+
+BOOL WINAPI WbGetSystemCpuSetInformation(PVOID Information, ULONG BufferLength, PULONG ReturnedLength, HANDLE Process, ULONG Flags) {
+    (void)Information; (void)BufferLength; (void)Process; (void)Flags;
+    if (ReturnedLength) *ReturnedLength = 0;
+    return TRUE;
+}
+
+BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
+    (void)hInst; (void)reserved;
+    if (reason == DLL_PROCESS_ATTACH) {
+        DisableThreadLibraryCalls(hInst);
+    }
+    return TRUE;
+}

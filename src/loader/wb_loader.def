@@ -1,0 +1,21 @@
+LIBRARY wb_loader
+EXPORTS
+    WbInitialize
+    WbGetHostOs
+    WbGetActiveDeltaMask
+    WbSetSimulatedHostOs
+    WbGetTargetSpoofOs
+    WbSetTargetSpoofOs
+    WbGetActiveFlags
+    WbSetActiveFlags
+    WbIsSystemModulePathW
+    WbIsSystemCaller
+    WbGetEffectiveVersion
+    WbGetEffectiveVersionForModuleW
+    WbSpoofRtlGetVersion
+    WbResolveApiSetW
+    WbQueryApiSetPresenceW
+    WbLogEvent
+    WbReadLogRing
+    WbClearLogRing
+    WbIsKernelDriverAvailable

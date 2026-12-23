@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WinBridge Setup — by Ervin</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  :root {
+    --purple: #6C3CE9;
+    --purple-hi: #8B5CF6;
+    --purple-deep: #4C1D95;
+    --coral: #FF4F1F;
+    --coral-hi: #FF6E40;
+    --ink: #111827;
+    --muted: #6B7280;
+    --border: rgba(17, 24, 39, 0.09);
+    --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+    background: radial-gradient(circle at 20% 20%, #3d1d63 0%, #24103c 42%, #12081f 100%);
+    color: var(--ink);
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  /* Ambient glowing orbs behind the Liquid Glass split-card */
+  .ambient { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+  .orb {
+    position: absolute; border-radius: 50%; filter: blur(90px); opacity: 0.45;
+    animation: drift 16s ease-in-out infinite alternate;
+  }
+  .orb-1 { width: 520px; height: 520px; background: #7c3aed; top: -120px; left: -80px; }
+  .orb-2 { width: 460px; height: 460px; background: #ff5722; bottom: -140px; right: -60px; animation-delay: -6s; opacity: 0.28; }
+  .orb-3 { width: 340px; height: 340px; background: #a855f7; top: 40%; left: 36%; animation-delay: -11s; opacity: 0.25; }
+  @keyframes drift {
+    0%   { transform: translate(0, 0) scale(1); }
+    100% { transform: translate(38px, -28px) scale(1.08); }
+  }
+
+  /* Main Liquid Glass Split-Card matching video framing + liquidglass.onemorethink.dev optics */
+  .wizard-shell {
+    position: relative; z-index: 1;
+    width: min(1140px, 93vw);
+    height: min(690px, 89vh);
+    border-radius: 30px;
+    display: grid;
+    grid-template-columns: 38% 62%;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.90);
+    backdrop-filter: blur(18px) saturate(150%);
+    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    box-shadow:
+      0 22px 54px rgba(0, 0, 0, 0.45),
+      0 40px 90px rgba(10, 4, 24, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65),
+      inset 0 -1px 0 rgba(255, 235, 219, 0.16);
+  }
+  /* 45-degree Liquid Glass specular rim highlight */
+  .wizard-shell::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; z-index: 20;
+    background: linear-gradient(135deg,
+      rgba(255, 255, 255, 0.78) 0%,
+      rgba(255, 255, 255, 0.14) 36%,
+      rgba(255, 255, 255, 0.08) 64%,
+      rgba(255, 255, 255, 0.52) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+  }
+
+  /* Left Panel: Real-time Animated Isometric Neon Circuit & Glowing Cubes */
+  .left-visual {
+    position: relative; overflow: hidden;
+    background: linear-gradient(155deg, #1b0b33 0%, #110722 55%, #1c0c2e 100%);
+  }
+  #isoCanvas { width: 100%; height: 100%; display: block; }
+  .left-badge {
+    position: absolute; left: 22px; bottom: 20px; z-index: 3;
+    display: inline-flex; align-items: center; gap: 9px;
+    padding: 8px 14px; border-radius: 999px;
+    background: rgba(25, 14, 48, 0.62);
+    backdrop-filter: blur(12px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: rgba(255, 255, 255, 0.92); font-size: 12px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
+  .left-badge .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: #ff6e40;
+    box-shadow: 0 0 10px #ff6e40;
+  }
+
+  /* Right Panel: Clean White + Liquid Glass Interactive Stage */
+  .right-panel {
+    position: relative; display: flex; flex-direction: column;
+    padding: 32px 46px 30px 46px;
+    background: linear-gradient(160deg, rgba(255,255,255,0.96) 0%, rgba(248,247,255,0.93) 100%);
+    overflow: hidden;
+  }
+
+  /* Top 10-segment progress bar + controls */
+  .top-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 10px; }
+  .segments { display: flex; gap: 6px; flex: 1; max-width: 390px; }
+  .seg {
+    flex: 1; height: 4px; border-radius: 999px; background: #E5E7EB; overflow: hidden; position: relative;
+  }
+  .seg-fill {
+    position: absolute; inset: 0; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--purple) 0%, var(--purple-hi) 100%);
+    transition: width 420ms var(--ease);
+  }
+  .seg.done .seg-fill, .seg.active .seg-fill { width: 100%; }
+  .seg.active .seg-fill { box-shadow: 0 0 8px rgba(108, 60, 233, 0.55); }
+
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .lg-pill-btn {
+    position: relative; cursor: pointer; border-radius: 999px; padding: 6px 13px;
+    font-size: 12px; font-weight: 600; color: #374151;
+    background: rgba(255, 255, 255, 0.68);
+    border: 1px solid rgba(17, 24, 39, 0.10);
+    backdrop-filter: blur(12px) saturate(150%);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    transition: transform 240ms var(--spring), background 180ms ease, color 180ms ease;
+  }
+  .lg-pill-btn:hover { transform: scale(1.05); background: rgba(255, 255, 255, 0.92); color: var(--purple); }
+  .lg-pill-btn:active { transform: scale(0.95); }
+
+  .step-meta { font-size: 12px; color: #9CA3AF; font-weight: 500; margin-bottom: 14px; }
+  .eyebrow { font-size: 12px; color: #9CA3AF; margin-bottom: 6px; letter-spacing: 0.01em; }
+
+  /* Animated Step Stage (horizontal slide + crossfade) */
+  .stage-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  .step-view {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    opacity: 0; pointer-events: none; transform: translateX(36px);
+    transition: transform 420ms var(--ease), opacity 340ms ease;
+    overflow-y: auto; padding-right: 4px;
+  }
+  .step-view.exit-left { transform: translateX(-36px); opacity: 0; }
+  .step-view.active { opacity: 1; pointer-events: auto; transform: translateX(0); }
+
+  .step-view::-webkit-scrollbar { width: 5px; }
+  .step-view::-webkit-scrollbar-thumb { background: rgba(108,60,233,0.2); border-radius: 99px; }
+
+  h1 {
+    font-size: 36px; line-height: 1.16; font-weight: 700; letter-spacing: -0.025em;
+    color: var(--ink); margin-bottom: 18px;
+  }
+  .inline-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 2px 13px 4px 13px; border-radius: 12px; font-size: 30px; font-weight: 700;
+    color: #fff; vertical-align: middle; margin: 0 3px;
+    background: linear-gradient(135deg, #8B5CF6 0%, #6C3CE9 60%, #5B21B6 100%);
+    box-shadow: 0 8px 20px rgba(108, 60, 233, 0.38), inset 0 1px 0 rgba(255,255,255,0.45);
+  }
+  .lead { font-size: 14.5px; line-height: 1.6; color: #4B5563; margin-bottom: 14px; max-width: 520px; }
+  .lead strong { color: var(--ink); font-weight: 600; }
+
+  .field-label { font-size: 12.5px; font-weight: 600; color: #374151; margin: 12px 0 8px; }
+  .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .lg-input {
+    width: 100%; padding: 11px 14px; border-radius: 13px; font-size: 13.5px; font-family: inherit;
+    color: var(--ink); outline: none; user-select: text;
+    background: rgba(249, 250, 251, 0.85);
+    border: 1px solid rgba(17, 24, 39, 0.11);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.03);
+    transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+  }
+  .lg-input:focus {
+    background: #fff; border-color: var(--purple);
+    box-shadow: 0 0 0 3.5px rgba(108, 60, 233, 0.15);
+  }
+
+  /* Icon Selection Cards & Pill Chips with signature Purple Radial Wave Sweep */
+  .card-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .card-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 13px; }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  .choice-card, .choice-pill {
+    position: relative; overflow: hidden; cursor: pointer;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(17, 24, 39, 0.10);
+    backdrop-filter: blur(12px) saturate(150%);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    transition: transform 260ms var(--spring), border-color 220ms ease, box-shadow 220ms ease;
+  }
+  .choice-card {
+    border-radius: 18px; padding: 18px 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
+    text-align: center;
+  }
+  .choice-card.left-align { align-items: flex-start; text-align: left; padding: 15px 16px; gap: 5px; }
+  .choice-pill {
+    border-radius: 999px; padding: 10px 20px; font-size: 13px; font-weight: 600; color: #374151;
+  }
+  .choice-card:hover, .choice-pill:hover {
+    transform: translateY(-2px) scale(1.02);
+    border-color: rgba(108, 60, 233, 0.35);
+    box-shadow: 0 10px 24px rgba(108, 60, 233, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  .choice-card:active, .choice-pill:active { transform: scale(0.97); }
+
+  /* Purple wave flood layer (replicates 00:04-00:06 video animation) */
+  .choice-card::before, .choice-pill::before {
+    content: ""; position: absolute; left: var(--rx, 50%); top: var(--ry, 50%);
+    width: 10px; height: 10px; border-radius: 50%; pointer-events: none; z-index: 0;
+    background: linear-gradient(135deg, #8B5CF6 0%, #6C3CE9 55%, #5B21B6 100%);
+    transform: translate(-50%, -50%) scale(0); opacity: 0;
+    transition: transform 520ms var(--ease), opacity 320ms ease;
+  }
+  .choice-card.selected::before, .choice-pill.selected::before {
+    transform: translate(-50%, -50%) scale(44); opacity: 1;
+  }
+  .choice-card > *, .choice-pill > * { position: relative; z-index: 1; transition: color 240ms ease; }
+  .choice-card.selected, .choice-pill.selected {
+    border-color: transparent; color: #fff;
+    box-shadow: 0 14px 30px rgba(108, 60, 233, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+  .choice-card.selected .sub, .choice-card.selected svg { color: rgba(255, 255, 255, 0.88); stroke: #fff; }
+  .choice-card .title { font-size: 13.5px; font-weight: 600; color: inherit; }
+  .choice-card .sub { font-size: 11.5px; color: var(--muted); line-height: 1.38; }
+
+  /* Tier Comparison Cards (matching 00:07-00:09 in video) */
+  .tier-card {
+    position: relative; border-radius: 22px; padding: 20px; display: flex; flex-direction: column;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1.5px solid rgba(17, 24, 39, 0.09);
+    backdrop-filter: blur(14px) saturate(150%);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    cursor: pointer; transition: transform 260ms var(--spring), border-color 220ms ease, box-shadow 220ms ease;
+  }
+  .tier-card:hover { transform: translateY(-2px); }
+  .tier-card.selected {
+    border-color: var(--purple);
+    box-shadow: 0 16px 36px rgba(108, 60, 233, 0.16), inset 0 1px 0 rgba(255,255,255,0.95);
+  }
+  .tier-tag { font-size: 11px; font-weight: 700; color: var(--purple); text-transform: uppercase; letter-spacing: 0.05em; }
+  .tier-name { font-size: 19px; font-weight: 700; margin-top: 3px; }
+  .tier-metric { font-size: 24px; font-weight: 800; margin: 8px 0 4px; color: var(--ink); }
+  .tier-metric span { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .tier-list { list-style: none; margin: 10px 0 16px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #4B5563; flex: 1; }
+  .tier-list li::before { content: "✓ "; color: var(--purple); font-weight: 700; }
+
+  /* Liquid Glass Toggle Row */
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 15px; border-radius: 15px; margin-bottom: 9px;
+    background: rgba(255, 255, 255, 0.76);
+    border: 1px solid rgba(17, 24, 39, 0.09);
+    backdrop-filter: blur(10px) saturate(145%);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255,255,255,0.85);
+    cursor: pointer; transition: border-color 180ms ease;
+  }
+  .toggle-row:hover { border-color: rgba(108, 60, 233, 0.3); }
+  .toggle-info .t-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+  .toggle-info .t-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .lg-switch {
+    position: relative; width: 46px; height: 26px; flex-shrink: 0; border-radius: 999px;
+    background: #D1D5DB; transition: background 240ms ease;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.16);
+  }
+  .lg-switch::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: linear-gradient(180deg, #ffffff 0%, #f3f4f6 100%);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.22), inset 0 1px 0 #fff;
+    transition: transform 280ms var(--spring);
+  }
+  .toggle-row.on .lg-switch { background: linear-gradient(90deg, var(--purple) 0%, var(--purple-hi) 100%); }
+  .toggle-row.on .lg-switch::after { transform: translateX(20px); }
+
+  /* Telemetry / Scan Metric Grid */
+  .metric-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 11px; margin-top: 6px; }
+  .metric-box {
+    padding: 13px 15px; border-radius: 16px;
+    background: rgba(255, 255, 255, 0.80);
+    border: 1px solid rgba(17, 24, 39, 0.08);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255,255,255,0.9);
+  }
+  .metric-box .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+  .metric-box .v { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+  .metric-box .v.ok { color: #059669; }
+  .metric-box .v.purple { color: var(--purple); }
+
+  /* Step 9 Live Install Progress */
+  .install-log {
+    margin-top: 12px; height: 155px; overflow-y: auto; border-radius: 15px; padding: 12px 14px;
+    background: #140b24; color: #e9d5ff; font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 12px; line-height: 1.55; border: 1px solid rgba(139, 92, 246, 0.35);
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.45);
+  }
+  .prog-track {
+    width: 100%; height: 10px; border-radius: 999px; background: #E5E7EB; overflow: hidden; margin-top: 10px;
+  }
+  .prog-bar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--purple) 0%, var(--coral) 100%);
+    transition: width 360ms var(--ease);
+  }
+
+  /* Bottom Navigation Row + Signature Coral-Orange Slide-to-Confirm Pill */
+  .nav-footer {
+    display: flex; align-items: center; gap: 14px; padding-top: 18px; margin-top: 10px;
+    border-top: 1px solid rgba(17, 24, 39, 0.06);
+  }
+  .btn-back {
+    min-width: 102px; height: 48px; border-radius: 999px; border: 1px solid rgba(17,24,39,0.08);
+    background: rgba(243, 244, 246, 0.86); color: #4B5563; font-size: 14px; font-weight: 600;
+    cursor: pointer; backdrop-filter: blur(10px);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.8);
+    transition: transform 240ms var(--spring), background 180ms ease, opacity 180ms ease;
+  }
+  .btn-back:hover:not(:disabled) { transform: scale(1.03); background: #E5E7EB; }
+  .btn-back:disabled { opacity: 0.42; cursor: default; }
+
+  .btn-next {
+    min-width: 132px; height: 48px; padding: 0 26px; border-radius: 999px; border: none;
+    background: linear-gradient(135deg, var(--coral-hi) 0%, var(--coral) 100%);
+    color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+    box-shadow: 0 10px 24px rgba(255, 79, 31, 0.34), inset 0 1px 0 rgba(255,255,255,0.4);
+    transition: transform 240ms var(--spring), box-shadow 200ms ease;
+  }
+  .btn-next:hover { transform: scale(1.04); box-shadow: 0 14px 30px rgba(255, 79, 31, 0.45); }
+  .btn-next:active { transform: scale(0.96); }
+
+  /* Draggable & Click-to-Glide Coral-Orange Slide-to-Confirm Liquid Glass Pill */
+  .slide-pill {
+    position: relative; width: 215px; height: 50px; border-radius: 999px; overflow: hidden;
+    background: linear-gradient(135deg, #FF6D3F 0%, #FF4F1F 65%, #EA3E10 100%);
+    box-shadow: 0 12px 28px rgba(255, 79, 31, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    touch-action: none;
+  }
+  .slide-pill.compact { width: 100%; height: 42px; }
+  .slide-pill .slide-label {
+    color: #fff; font-size: 13.5px; font-weight: 600; padding-left: 28px; letter-spacing: 0.01em;
+    pointer-events: none; transition: opacity 200ms ease;
+  }
+  .slide-pill .slide-thumb {
+    position: absolute; left: 4px; top: 4px; width: 42px; height: 42px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(8px) saturate(160%);
+    color: var(--coral); font-size: 18px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 #fff;
+    transition: transform 380ms var(--spring);
+  }
+  .slide-pill.compact .slide-thumb { width: 34px; height: 34px; font-size: 15px; }
+  .slide-pill.dragging .slide-thumb { transition: none; }
+</style>
+</head>
+<body>
+  <div class="ambient">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <div class="wizard-shell" id="shell">
+    <!-- LEFT: Real-Time Isometric Neon Circuit & Glowing Cubes Canvas -->
+    <div class="left-visual">
+      <canvas id="isoCanvas"></canvas>
+      <div class="left-badge">
+        <span class="dot"></span>
+        <span>WinBridge v0.1.0 &bull; by Ervin</span>
+      </div>
+    </div>
+
+    <!-- RIGHT: 10-Step Liquid Glass Setup Wizard -->
+    <div class="right-panel">
+      <div class="top-bar">
+        <div class="segments" id="segments"></div>
+        <div class="top-actions">
+          <button class="lg-pill-btn" id="btnLang" onclick="toggleLang()">EN</button>
+          <button class="lg-pill-btn" id="btnClose" onclick="closeSetup()" title="Esc">✕</button>
+        </div>
+      </div>
+      <div class="step-meta" id="stepMeta">1 / 10</div>
+
+      <div class="stage-wrap" id="stage"></div>
+
+      <div class="nav-footer" id="footer"></div>
+    </div>
+  </div>
+
+<script>
+/* ============================================================================
+ * 1. Real-Time 60fps Isometric Neon Circuit & Smiling Glowing Cubes Canvas
+ * ============================================================================ */
+(function initIsometricCanvas() {
+  const canvas = document.getElementById('isoCanvas');
+  const ctx = canvas.getContext('2d');
+  let w = 0, h = 0, dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  function resize() {
+    const r = canvas.parentElement.getBoundingClientRect();
+    w = r.width; h = r.height;
+    canvas.width = w * dpr; canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function iso(gx, gy, gz) {
+    const sx = w * 0.46 + (gx - gy) * 34;
+    const sy = h * 0.25 + (gx + gy) * 18 - gz * 28;
+    return [sx, sy];
+  }
+
+  function drawCube(gx, gy, gz, size, height, glow, smile, t, phase) {
+    const bob = smile ? Math.sin(t * 2.1 + phase) * 0.14 : 0;
+    const z0 = gz + bob;
+    const z1 = z0 + height;
+
+    const top    = [iso(gx, gy, z1), iso(gx+size, gy, z1), iso(gx+size, gy+size, z1), iso(gx, gy+size, z1)];
+    const left   = [iso(gx, gy+size, z1), iso(gx+size, gy+size, z1), iso(gx+size, gy+size, z0), iso(gx, gy+size, z0)];
+    const right  = [iso(gx+size, gy, z1), iso(gx+size, gy+size, z1), iso(gx+size, gy+size, z0), iso(gx+size, gy, z0)];
+
+    function poly(pts, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.closePath();
+      ctx.fillStyle = fill; ctx.fill();
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
+    }
+
+    const topGrad = ctx.createLinearGradient(top[0][0], top[0][1], top[2][0], top[2][1]);
+    topGrad.addColorStop(0, glow ? '#5b2a86' : '#351c54');
+    topGrad.addColorStop(1, glow ? '#2e124d' : '#201036');
+
+    poly(left,  glow ? '#190b2c' : '#180c2b', glow ? 'rgba(192,132,252,0.55)' : 'rgba(139,92,246,0.22)');
+    poly(right, glow ? '#271144' : '#22103a', glow ? 'rgba(255,138,76,0.45)' : 'rgba(139,92,246,0.18)');
+    poly(top,   topGrad, glow ? 'rgba(233,213,255,0.75)' : 'rgba(167,139,250,0.32)');
+
+    if (smile) {
+      /* Glowing neon screen face on left side */
+      const cx = (left[0][0] + left[2][0]) * 0.5;
+      const cy = (left[0][1] + left[2][1]) * 0.5;
+      ctx.save();
+      ctx.shadowColor = '#e879f9'; ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(cx - 8, cy - 5, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + 5, cy + 2, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy + 3);
+      ctx.quadraticCurveTo(cx - 1, cy + 10, cx + 5, cy + 9);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  const pulses = Array.from({ length: 14 }, (_, i) => ({
+    lane: i % 7,
+    dir: i % 2 === 0,
+    offset: (i * 0.17) % 1,
+    speed: 0.16 + (i % 4) * 0.045,
+    color: i % 3 === 0 ? '#a855f7' : '#ff8a3d'
+  }));
+
+  function frame(ms) {
+    const t = ms * 0.001;
+    ctx.clearRect(0, 0, w, h);
+
+    /* Deep ambient glow */
+    const bg = ctx.createRadialGradient(w * 0.52, h * 0.48, 20, w * 0.5, h * 0.5, h * 0.72);
+    bg.addColorStop(0, 'rgba(108, 60, 233, 0.28)');
+    bg.addColorStop(0.55, 'rgba(42, 16, 74, 0.15)');
+    bg.addColorStop(1, 'rgba(12, 5, 24, 0)');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+
+    /* Isometric circuit floor grid */
+    ctx.lineWidth = 1;
+    for (let i = -3; i <= 11; i++) {
+      const [x1, y1] = iso(i, -2, 0);
+      const [x2, y2] = iso(i, 12, 0);
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(255, 138, 61, 0.18)' : 'rgba(139, 92, 246, 0.14)';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+      const [x3, y3] = iso(-3, i, 0);
+      const [x4, y4] = iso(11, i, 0);
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(255, 138, 61, 0.16)' : 'rgba(139, 92, 246, 0.12)';
+      ctx.beginPath(); ctx.moveTo(x3, y3); ctx.lineTo(x4, y4); ctx.stroke();
+    }
+
+    /* Animated luminous circuit pulses */
+    for (const p of pulses) {
+      const u = (p.offset + t * p.speed) % 1;
+      const a = -2 + u * 13;
+      const b = -2 + u * 13 + 1.1;
+      const [sx1, sy1] = p.dir ? iso(p.lane * 1.4 - 1, a, 0.05) : iso(a, p.lane * 1.4 - 1, 0.05);
+      const [sx2, sy2] = p.dir ? iso(p.lane * 1.4 - 1, b, 0.05) : iso(b, p.lane * 1.4 - 1, 0.05);
+      ctx.save();
+      ctx.strokeStyle = p.color; ctx.lineWidth = 2.2;
+      ctx.shadowColor = p.color; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.moveTo(sx1, sy1); ctx.lineTo(sx2, sy2); ctx.stroke();
+      ctx.restore();
+    }
+
+    /* Back-to-front isometric circuit platforms & glowing smiling WinBridge cubes */
+    drawCube(1.2, -0.4, 0, 2.2, 0.9, false, false, t, 0);
+    drawCube(4.6, 0.2,  0, 1.8, 0.7, false, false, t, 0);
+    drawCube(2.6, 1.8,  0, 2.4, 0.5, false, false, t, 0);
+    drawCube(0.2, 3.1,  0, 1.7, 1.7, true,  true,  t, 0.4);
+    drawCube(3.3, 2.7,  0.5, 1.6, 1.6, true,  true,  t, 2.1);
+    drawCube(5.6, 4.2,  0, 1.8, 1.2, false, false, t, 0);
+    drawCube(1.8, 5.8,  0, 1.7, 1.7, true,  true,  t, 3.9);
+    drawCube(4.2, 7.1,  0, 1.9, 1.5, true,  false, t, 5.1);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+
+/* ============================================================================
+ * 2. 10-Step Bilingual Setup State & Native WebView2 C++ Bridge
+ * ============================================================================ */
+const state = {
+  lang: 'tr',
+  step: 0, /* 0..9 -> 10 steps */
+  firstName: 'Ervin',
+  lastName: '',
+  usage: 'personal',
+  experience: 'intermediate',
+  archMode: 'hybrid',
+  preset: 'win10_balanced',
+  callerAwareSpoof: true,
+  unpackagedSafe: true,
+  modDotnet: true,
+  modRustGo: true,
+  modWinRt: true,
+  modConPty: true,
+  modAppDb: true,
+  modServiceRedir: true,
+  dxBackend: 'auto',
+  modDxCore: true,
+  modWebAuthn: true,
+  modTls13: true,
+  installDir: '%LOCALAPPDATA%\\WinBridge',
+  optShellEx: true,
+  optShortcut: true,
+  optDryRun: true,
+  sysInfo: {
+    hostOs: 'Windows 10/11 (Test Host)',
+    delta: 'OS-Delta Ready (6.1 -> 6.3 -> 10.0)',
+    arch: 'x64 + x86 (WOW64)',
+    ramGb: '16 GB',
+    rootCerts: 42,
+    tls12: true,
+    driverLoaded: false,
+    isLegacyOs: false
+  },
+  installing: false,
+  installDone: false,
+  installPct: 0,
+  installLogs: []
+};
+
+const T = {
+  tr: {
+    of: ' / 10', back: 'Geri', next: 'İleri', start: 'Başla',
+    eyebrow: 'Ervin tarafından geliştirilen NT 6.1 / 6.3 Köprüsü',
+    s1Title: 'Modern <span class="inline-badge">Win10</span> Uygulamalarını Çalıştır',
+    s1P1: '<strong>Windows 7 SP1</strong> ve <strong>Windows 8.1</strong> bilgisayarlarına 2026 yılında yeniden hayat ver. Sistem dosyalarına dokunmadan Chromium, Discord, VSCode, .NET 8–11, Rust ve Go uygulamalarını çalıştır.',
+    s1P2: 'OS-Delta motoru sayesinde Windows 8.1 kendi doğal çekirdeğini korur; Windows 7 ise yalnızca eksik köprü katmanını yükler.',
+    s2Title: 'WinBridge\'e Hoş Geldin',
+    s2Name: 'Profil adın', s2First: 'Ad', s2Last: 'PC veya Soyad',
+    s2Where: 'WinBridge\'i hangi amaçla kullanacaksın?',
+    s2Work: 'İş & Ofis', s2Personal: 'Kişisel & Oyun', s2School: 'Okul & Geliştirme',
+    s2Exp: 'Windows sistem ayarlarında ne kadar deneyimin var?',
+    s2ExpOpts: ['Hiç', 'Başlangıç', 'Orta', 'Uzman'],
+    s3Title: 'Canlı Sistem & OS-Delta Taraması',
+    s3Desc: 'WinBridge bilgisayarının çekirdek sürümünü, kök sertifikalarını ve bellek durumunu otomatik analiz etti.',
+    s4Title: 'Mimari Modunu Seç',
+    s4UserTag: 'TEST SIGNING GEREKMEZ', s4UserName: 'Saf User-Mode', s4UserMetric: 'Anında <span>sıfır risk</span>',
+    s4UserList: ['System32 dosyalarına dokunmaz', 'IFEO + Taşınabilir winbridge-run', 'Akıllı Ctrl+S sürüm taklidi', 'Test Signing açmadan çalışır'],
+    s4UserBtn: 'User-Mode ile Devam',
+    s4HybTag: 'ÖNERİLEN • TAM GÜÇ', s4HybName: 'Hibrit + Kernel', s4HybMetric: 'Tam <span>NT 6.1/6.3</span>',
+    s4HybList: ['User-Mode tüm özellikler dahil', 'PatchGuard-güvenli winbridge.sys', 'Windows Servisleri & Steam desteği', 'Şeffaf PE Subsystem Bypass'],
+    s4HybBtn: 'Hibrit Modla Devam',
+    s5Title: 'Uyumluluk Profili & Sürüm Taklidi',
+    s5P1: 'Win10 22H2 Dengeli', s5P1s: 'Tarayıcı, Discord, Spotify, Python, .NET',
+    s5P2: 'Win11 24H2 Modern', s5P2s: 'Edge, Chrome 155+, WebView2, DComp',
+    s5P3: 'Win10 NoDWrite', s5P3s: 'Photoshop, Adobe & Steinberg uyumu',
+    s5P4: 'D3D11 Oyun / Qt6', s5P4s: 'Dolphin, PCSX2, Kdenlive & BYOD DXGI',
+    s5Tog1: 'Caller-Aware Sürüm Taklidi (Ctrl+S Düzeltmesi)', s5Tog1s: 'Uygulamalar Win10 görür; comdlg32/shell32 gerçek OS sürümünü görür.',
+    s5Tog2: 'Paketlenmemiş AppModel Güvenliği', s5Tog2s: 'Spotify gibi uygulamaların sahte AppX algılayıp çökmesini engeller.',
+    s6Title: 'Çalışma Zamanları & Uygulama DB',
+    s7Title: 'Grafik Yığını & 2026 TLS Güvenliği',
+    s8Title: 'Kurulum Konumu & Entegrasyon',
+    s8Path: 'Kurulum Klasörü (System32 tamamen temiz kalır)',
+    s9Title: 'WinBridge Kuruluyor & Doğrulanıyor',
+    s9Desc: 'OS-Delta katmanı, shim DLL\'leri ve güvenlik sertifikaları hazırlanıyor...',
+    s9Start: 'Kurulumu Başlat',
+    s10Title: 'Hazır! Köprü <span class="inline-badge">Aktif</span>',
+    s10Desc: 'WinBridge kurulumu başarıyla tamamlandı. Artık modern uygulamalarını doğrudan WinBridge Yöneticisi veya sağ tık menüsü ile başlatabilirsin.',
+    s10Launch: 'WinBridge\'i Başlat'
+  },
+  en: {
+    of: ' of 10', back: 'Back', next: 'Next', start: 'Start',
+    eyebrow: 'WinBridge NT 6.1 / 6.3 Compatibility Engine by Ervin',
+    s1Title: 'Run Modern <span class="inline-badge">Win10</span> Apps',
+    s1P1: 'Keep <strong>Windows 7 SP1</strong> and <strong>Windows 8.1</strong> fast and productive in 2026. Launch Chromium, Discord, VSCode, .NET 8–11, Rust & Go apps without patching system files.',
+    s1P2: 'Our OS-Delta engine preserves native NT 6.3 APIs on Windows 8.1 while activating the full 6.1 → 6.3 → 10.0 bridge on Windows 7 SP1.',
+    s2Title: 'Welcome to WinBridge',
+    s2Name: 'Your profile name', s2First: 'First name', s2Last: 'PC alias or last name',
+    s2Where: 'Where do you plan to use WinBridge?',
+    s2Work: 'For work', s2Personal: 'Personal & Gaming', s2School: 'School & Dev',
+    s2Exp: 'How much Windows compatibility tweaking experience do you have?',
+    s2ExpOpts: ['None', 'Beginner', 'Intermediate', 'Pro'],
+    s3Title: 'Live System & OS-Delta Scan',
+    s3Desc: 'WinBridge inspected your live OS version, architecture, trusted 2026 Root CAs, and kernel companion availability.',
+    s4Title: 'Select an Architecture',
+    s4UserTag: 'NO TEST SIGNING NEEDED', s4UserName: 'Pure User-Mode', s4UserMetric: 'Instant <span>zero risk</span>',
+    s4UserList: ['Never modifies System32 files', 'IFEO + Portable winbridge-run', 'Caller-aware Ctrl+S dialog fix', 'Works out-of-the-box'],
+    s4UserBtn: 'Continue with User-Mode',
+    s4HybTag: 'RECOMMENDED • FULL POWER', s4HybName: 'Hybrid + Driver', s4HybMetric: 'Full <span>NT 6.1/6.3</span>',
+    s4HybList: ['Everything in Pure User-Mode', 'PatchGuard-safe winbridge.sys', 'Windows Services & Steam redirect', 'Transparent PE Subsystem Bypass'],
+    s4HybBtn: 'Continue with Hybrid',
+    s5Title: 'Preset & Caller-Aware Spoofing',
+    s5P1: 'Win10 22H2 Balanced', s5P1s: 'Browsers, Discord, Spotify, Python, .NET',
+    s5P2: 'Win11 24H2 Modern', s5P2s: 'Edge, Chrome 155+, WebView2, DComp',
+    s5P3: 'Win10 NoDWrite', s5P3s: 'Adobe Photoshop & Steinberg safe',
+    s5P4: 'D3D11 Game / Qt6', s5P4s: 'Dolphin, PCSX2, Kdenlive & BYOD DXGI',
+    s5Tog1: 'Caller-Aware Version Spoofing (Fixes Ctrl+S)', s5Tog1s: 'Apps see Win10/11 while comdlg32 & shell32 see the real host OS.',
+    s5Tog2: 'Unpackaged AppModel Safety', s5Tog2s: 'Prevents Spotify & desktop apps from crashing on fake AppX state.',
+    s6Title: 'Runtimes & Curated AppDB',
+    s7Title: 'Graphics Stack & 2026 TLS Security',
+    s8Title: 'Install Location & Integration',
+    s8Path: 'Install Directory (System32 stays 100% untouched)',
+    s9Title: 'Installing & Verifying WinBridge',
+    s9Desc: 'Deploying OS-Delta engine, modular shims, and running self-diagnostics...',
+    s9Start: 'Begin Installation',
+    s10Title: 'All Set! Bridge <span class="inline-badge">Ready</span>',
+    s10Desc: 'WinBridge setup completed cleanly. Launch WinBridge Manager or right-click any executable to configure profiles.',
+    s10Launch: 'Launch WinBridge'
+  }
+};
+
+function postNative(obj) {
+  if (window.chrome && window.chrome.webview) {
+    window.chrome.webview.postMessage(obj);
+    return true;
+  }
+  return false;
+}
+
+if (window.chrome && window.chrome.webview) {
+  window.chrome.webview.addEventListener('message', (e) => {
+    const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+    if (msg.type === 'systemInfo') {
+      state.sysInfo = Object.assign(state.sysInfo, msg.data);
+      state.optDryRun = !state.sysInfo.isLegacyOs;
+      if (state.step === 2 || state.step === 7) renderStep();
+    } else if (msg.type === 'installProgress') {
+      state.installPct = msg.pct;
+      if (msg.log) state.installLogs.push(msg.log);
+      if (msg.done) { state.installing = false; state.installDone = true; }
+      updateInstallDom();
+    }
+  });
+}
+
+function initSegments() {
+  const wrap = document.getElementById('segments');
+  wrap.innerHTML = '';
+  for (let i = 0; i < 10; i++) {
+    const d = document.createElement('div');
+    d.className = 'seg';
+    d.innerHTML = '<div class="seg-fill"></div>';
+    wrap.appendChild(d);
+  }
+}
+
+function updateProgress() {
+  const segs = document.querySelectorAll('#segments .seg');
+  segs.forEach((s, idx) => {
+    s.classList.toggle('done', idx < state.step);
+    s.classList.toggle('active', idx === state.step);
+  });
+  const t = T[state.lang];
+  document.getElementById('stepMeta').textContent = (state.step + 1) + t.of;
+  document.getElementById('btnLang').textContent = state.lang === 'tr' ? 'EN' : 'TR';
+}
+
+function waveClick(el, ev, cb) {
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--rx', ((ev.clientX - r.left) / r.width * 100) + '%');
+  el.style.setProperty('--ry', ((ev.clientY - r.top) / r.height * 100) + '%');
+  cb();
+}
+
+/* Signature Coral-Orange Slide-to-Confirm Pill (click-to-glide OR drag!) */
+function bindSlidePill(id, onConfirm) {
+  const pill = document.getElementById(id);
+  if (!pill) return;
+  const thumb = pill.querySelector('.slide-thumb');
+  const label = pill.querySelector('.slide-label');
+  let dragging = false, startX = 0, maxX = 0, moved = false;
+
+  function triggerConfirm() {
+    maxX = pill.clientWidth - thumb.clientWidth - 8;
+    pill.classList.remove('dragging');
+    thumb.style.transform = `translateX(${maxX}px)`;
+    label.style.opacity = '0.2';
+    setTimeout(onConfirm, 340);
+  }
+
+  pill.addEventListener('pointerdown', (e) => {
+    dragging = true; moved = false; startX = e.clientX;
+    maxX = pill.clientWidth - thumb.clientWidth - 8;
+    pill.classList.add('dragging');
+    pill.setPointerCapture(e.pointerId);
+  });
+  pill.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = Math.max(0, Math.min(maxX, e.clientX - startX));
+    if (dx > 6) moved = true;
+    thumb.style.transform = `translateX(${dx}px)`;
+    label.style.opacity = String(Math.max(0.2, 1 - dx / (maxX * 0.9)));
+  });
+  pill.addEventListener('pointerup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const dx = Math.max(0, Math.min(maxX, e.clientX - startX));
+    if (!moved || dx > maxX * 0.55) {
+      triggerConfirm();
+    } else {
+      pill.classList.remove('dragging');
+      thumb.style.transform = 'translateX(0px)';
+      label.style.opacity = '1';
+    }
+  });
+}
+
+function buildStepHtml(idx) {
+  const t = T[state.lang];
+  const tr = state.lang === 'tr';
+
+  if (idx === 0) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s1Title}</h1>
+    <p class="lead">${t.s1P1}</p>
+    <p class="lead">${t.s1P2}</p>
+    <div class="metric-grid" style="margin-top:8px">
+      <div class="metric-box"><div class="k">OS-Delta Engine</div><div class="v purple">NT 6.1 &amp; NT 6.3</div></div>
+      <div class="metric-box"><div class="k">${tr ? 'Lisans & Mimari' : 'License & Arch'}</div><div class="v ok">MIT • x64 + x86</div></div>
+    </div>`;
+
+  if (idx === 1) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s2Title}</h1>
+    <div class="field-label">${t.s2Name}</div>
+    <div class="input-row">
+      <input class="lg-input" placeholder="${t.s2First}" value="${state.firstName}" oninput="state.firstName=this.value" />
+      <input class="lg-input" placeholder="${t.s2Last}" value="${state.lastName}" oninput="state.lastName=this.value" />
+    </div>
+    <div class="field-label">${t.s2Where}</div>
+    <div class="card-grid-3">
+      ${[
+        ['work', t.s2Work, '<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'],
+        ['personal', t.s2Personal, '<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>'],
+        ['school', t.s2School, '<svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3L2 8l10 5 10-5-10-5z"/><path d="M6 10.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-5.5"/></svg>']
+      ].map(([k, lbl, svg]) => `
+        <div class="choice-card ${state.usage===k?'selected':''}" onclick="waveClick(this,event,()=>{state.usage='${k}';renderStep(false);})">
+          ${svg}<div class="title">${lbl}</div>
+        </div>`).join('')}
+    </div>
+    <div class="field-label">${t.s2Exp}</div>
+    <div class="pill-row">
+      ${['none','beginner','intermediate','pro'].map((k, i) => `
+        <div class="choice-pill ${state.experience===k?'selected':''}" onclick="waveClick(this,event,()=>{state.experience='${k}';renderStep(false);})">
+          <span>${t.s2ExpOpts[i]}</span>
+        </div>`).join('')}
+    </div>`;
+
+  if (idx === 2) {
+    const s = state.sysInfo;
+    return `
+      <div class="eyebrow">${t.eyebrow}</div>
+      <h1>${t.s3Title}</h1>
+      <p class="lead">${t.s3Desc}</p>
+      <div class="metric-grid">
+        <div class="metric-box"><div class="k">${tr?'Algılanan İşletim Sistemi':'Detected Host OS'}</div><div class="v purple">${s.hostOs}</div></div>
+        <div class="metric-box"><div class="k">OS-Delta</div><div class="v">${s.delta}</div></div>
+        <div class="metric-box"><div class="k">${tr?'Mimari & RAM':'Architecture & RAM'}</div><div class="v">${s.arch} • ${s.ramGb}</div></div>
+        <div class="metric-box"><div class="k">${tr?'2026 Kök Sertifikalar':'2026 Root CAs'}</div><div class="v ok">${s.rootCerts} ${tr?'Yüklü':'Installed'} • TLS 1.2 ${s.tls12?'OK':'Off'}</div></div>
+        <div class="metric-box"><div class="k">wb_loader.dll</div><div class="v ok">${tr?'Saf ntdll-only (0 CRT)':'Pure ntdll-only (0 CRT)'}</div></div>
+        <div class="metric-box"><div class="k">winbridge.sys</div><div class="v">${s.driverLoaded ? (tr?'Aktif':'Connected') : (tr?'Opsiyonel (Kurulabilir)':'Optional (Ready)')}</div></div>
+      </div>`;
+  }
+
+  if (idx === 3) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s4Title}</h1>
+    <div class="card-grid-2">
+      <div class="tier-card ${state.archMode==='usermode'?'selected':''}" onclick="state.archMode='usermode';renderStep(false);">
+        <div class="tier-tag">${t.s4UserTag}</div>
+        <div class="tier-name">${t.s4UserName}</div>
+        <div class="tier-metric">${t.s4UserMetric}</div>
+        <ul class="tier-list">${t.s4UserList.map(x=>`<li>${x}</li>`).join('')}</ul>
+        ${state.archMode==='usermode'
+          ? `<div class="slide-pill compact" id="tierSlide"><div class="slide-thumb">›</div><span class="slide-label">${t.s4UserBtn}</span></div>`
+          : `<button class="lg-pill-btn" style="width:100%;height:40px">${t.s4UserBtn}</button>`}
+      </div>
+      <div class="tier-card ${state.archMode==='hybrid'?'selected':''}" onclick="state.archMode='hybrid';renderStep(false);">
+        <div class="tier-tag">${t.s4HybTag}</div>
+        <div class="tier-name">${t.s4HybName}</div>
+        <div class="tier-metric">${t.s4HybMetric}</div>
+        <ul class="tier-list">${t.s4HybList.map(x=>`<li>${x}</li>`).join('')}</ul>
+        ${state.archMode==='hybrid'
+          ? `<div class="slide-pill compact" id="tierSlide"><div class="slide-thumb">›</div><span class="slide-label">${t.s4HybBtn}</span></div>`
+          : `<button class="lg-pill-btn" style="width:100%;height:40px">${t.s4HybBtn}</button>`}
+      </div>
+    </div>`;
+
+  if (idx === 4) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s5Title}</h1>
+    <div class="card-grid-2" style="margin-bottom:12px">
+      ${[
+        ['win10_balanced', t.s5P1, t.s5P1s],
+        ['win11_modern',   t.s5P2, t.s5P2s],
+        ['win10_nodwrite', t.s5P3, t.s5P3s],
+        ['d3d11_qt6',      t.s5P4, t.s5P4s]
+      ].map(([k, title, sub]) => `
+        <div class="choice-card left-align ${state.preset===k?'selected':''}" onclick="waveClick(this,event,()=>{state.preset='${k}';renderStep(false);})">
+          <div class="title">${title}</div><div class="sub">${sub}</div>
+        </div>`).join('')}
+    </div>
+    <div class="toggle-row ${state.callerAwareSpoof?'on':''}" onclick="state.callerAwareSpoof=!state.callerAwareSpoof;renderStep(false);">
+      <div class="toggle-info"><div class="t-title">${t.s5Tog1}</div><div class="t-sub">${t.s5Tog1s}</div></div>
+      <div class="lg-switch"></div>
+    </div>
+    <div class="toggle-row ${state.unpackagedSafe?'on':''}" onclick="state.unpackagedSafe=!state.unpackagedSafe;renderStep(false);">
+      <div class="toggle-info"><div class="t-title">${t.s5Tog2}</div><div class="t-sub">${t.s5Tog2s}</div></div>
+      <div class="lg-switch"></div>
+    </div>`;
+
+  if (idx === 5) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s6Title}</h1>
+    ${[
+      ['modDotnet', '.NET 8–11 CoreCLR Engine', tr?'RtlAddGrowableFunctionTable + BCRYPT_HASH_REUSABLE_FLAG':'RtlAddGrowableFunctionTable + BCRYPT_HASH_REUSABLE_FLAG'],
+      ['modRustGo', 'Go & Rust Runtime Bridge', tr?'ProcessPrng (bcryptprimitives) + D3D11Interop + WaitOnAddress':'ProcessPrng (bcryptprimitives) + D3D11Interop + WaitOnAddress'],
+      ['modWinRt',  'WinRT Desktop Bridge (HSTRING)', tr?'32-bit CEF / Ubisoft / Electron HSTRING + Karanlık Mod UISettings':'32-bit CEF / Ubisoft / Electron HSTRING + Dark Mode UISettings'],
+      ['modConPty', 'ConPTY Pseudo-Console', tr?'VSCode terminali, Node.js ve modern CLI araçları için VT100 köprüsü':'VT100 console bridge for VSCode terminal, Node.js & modern CLIs'],
+      ['modAppDb',  'Curated AppDB (12+ App Profiles)', tr?'Chrome, Discord, Spotify, Steam, Photoshop, Kdenlive, Dolphin':'Chrome, Discord, Spotify, Steam, Photoshop, Kdenlive, Dolphin']
+    ].map(([k, title, sub]) => `
+      <div class="toggle-row ${state[k]?'on':''}" onclick="state.${k}=!state.${k};renderStep(false);">
+        <div class="toggle-info"><div class="t-title">${title}</div><div class="t-sub">${sub}</div></div>
+        <div class="lg-switch"></div>
+      </div>`).join('')}`;
+
+  if (idx === 6) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s7Title}</h1>
+    <div class="card-grid-2" style="margin-bottom:12px">
+      <div class="choice-card left-align ${state.dxBackend==='auto'?'selected':''}" onclick="waveClick(this,event,()=>{state.dxBackend='auto';renderStep(false);})">
+        <div class="title">${tr?'Akıllı D3D12 Yönlendirici':'Smart D3D12 Router'}</div>
+        <div class="sub">${tr?'WDDM2Win7 / vkd3d / D3D12On7 algılar, yoksa DX11\'e düşer':'Auto-detects WDDM2Win7 / vkd3d / D3D12On7, else clean DX11 fallback'}</div>
+      </div>
+      <div class="choice-card left-align ${state.dxBackend==='byod'?'selected':''}" onclick="waveClick(this,event,()=>{state.dxBackend='byod';renderStep(false);})">
+        <div class="title">BYOD Win8.1 DXGI / D3D11</div>
+        <div class="sub">${tr?'Win7 üzerinde Win8.1 DXGI/D3D11 + Qt6 hızlandırma yuvası':'Pairs user Win8.1 dxgi/d3d11 DLLs on Win7 for Qt6 & games'}</div>
+      </div>
+    </div>
+    ${[
+      ['modDxCore',   'DXCore + DirectComposition + XAudio 2.9', tr?'Gerçek DXGI GPU listesi, Chromium DComp & modern ses':'Real DXGI GPU enumeration, Chromium DComp & modern audio'],
+      ['modWebAuthn', 'WebAuthN Bridge (webauthn.dll)', tr?'Modern Discord, GitHub Desktop ve Passkey çağrıları':'Unblocks modern Discord, GitHub Desktop & Passkey checks'],
+      ['modTls13',    '2026 TLS 1.3 & Root CA Sync', tr?'ISRG Root X1, DigiCert G2, GTS R1 ve Schannel TLS 1.2':'ISRG Root X1, DigiCert G2, GTS R1 & Schannel TLS 1.2']
+    ].map(([k, title, sub]) => `
+      <div class="toggle-row ${state[k]?'on':''}" onclick="state.${k}=!state.${k};renderStep(false);">
+        <div class="toggle-info"><div class="t-title">${title}</div><div class="t-sub">${sub}</div></div>
+        <div class="lg-switch"></div>
+      </div>`).join('')}`;
+
+  if (idx === 7) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s8Title}</h1>
+    <div class="field-label">${t.s8Path}</div>
+    <input class="lg-input" style="margin-bottom:12px" value="${state.installDir}" oninput="state.installDir=this.value" />
+    ${[
+      ['optShellEx',      tr?'Explorer Sağ Tık "WinBridge" Sekmesi (wb_shellex.dll)':'Explorer Right-Click "WinBridge" Tab (wb_shellex.dll)', tr?'Herhangi bir .exe dosyasında Özellikler -> WinBridge sekmesi':'Adds a WinBridge tab in .exe Properties in Windows Explorer'],
+      ['optShortcut',     tr?'Masaüstü & Başlat Menüsü Kısayolu':'Desktop & Start Menu Shortcut', tr?'WinBridgeMgr.exe için hızlı erişim oluşturur':'Creates quick shortcuts for WinBridgeMgr.exe'],
+      ['modServiceRedir', tr?'Service Redirect & Elevated Yardımcı':'Service Redirect & Elevated Helper', tr?'Steam / Updater gibi yükseltilmiş alt süreçlerde yönlendirmeyi korur':'Preserves DLL redirection across UAC & Windows Services'],
+      ['optDryRun',       tr?'Güvenli Önizleme (Dry-Run) Modu':'Safe Preview (Dry-Run) Mode', tr?'Windows 10/11 test bilgisayarında kayıt defterini değiştirmeden simüle eder':'Simulates installation non-destructively on Windows 10/11 host']
+    ].map(([k, title, sub]) => `
+      <div class="toggle-row ${state[k]?'on':''}" onclick="state.${k}=!state.${k};renderStep(false);">
+        <div class="toggle-info"><div class="t-title">${title}</div><div class="t-sub">${sub}</div></div>
+        <div class="lg-switch"></div>
+      </div>`).join('')}`;
+
+  if (idx === 8) return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s9Title}</h1>
+    <p class="lead">${t.s9Desc}</p>
+    <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--purple)">
+      <span id="instLabel">${state.installDone ? (tr?'Doğrulama tamamlandı!':'Verification complete!') : (state.installing ? (tr?'Yükleniyor...':'Installing...') : (tr?'Başlatmaya hazır':'Ready to install'))}</span>
+      <span id="instPct">${state.installPct}%</span>
+    </div>
+    <div class="prog-track"><div class="prog-bar" id="instBar" style="width:${state.installPct}%"></div></div>
+    <div class="install-log" id="instLog">${state.installLogs.map(l => `<div>${l}</div>`).join('') || (tr ? '<div>[WinBridge] Kurulumu başlatmak için aşağıdaki düğmeye tıkla...</div>' : '<div>[WinBridge] Click Start below to deploy &amp; self-verify...</div>')}</div>`;
+
+  return `
+    <div class="eyebrow">${t.eyebrow}</div>
+    <h1>${t.s10Title}</h1>
+    <p class="lead">${t.s10Desc}</p>
+    <div class="metric-grid" style="margin-bottom:10px">
+      <div class="metric-box"><div class="k">${tr?'Kullanıcı Profili':'Profile'}</div><div class="v">${state.firstName || 'Ervin'} • ${state.preset}</div></div>
+      <div class="metric-box"><div class="k">${tr?'Mimari':'Architecture'}</div><div class="v purple">${state.archMode==='hybrid'?'Hybrid + winbridge.sys':'Pure User-Mode'}</div></div>
+      <div class="metric-box"><div class="k">${tr?'Kurulum Konumu':'Install Path'}</div><div class="v" style="font-size:12.5px">${state.installDir}</div></div>
+      <div class="metric-box"><div class="k">${tr?'Durum':'Status'}</div><div class="v ok">${state.optDryRun ? (tr?'Güvenli Önizleme OK':'Safe Dry-Run Verified') : (tr?'Kuruldu & Doğrulandı':'Installed & Verified')}</div></div>
+    </div>`;
+}
+
+function updateInstallDom() {
+  const bar = document.getElementById('instBar');
+  const pct = document.getElementById('instPct');
+  const log = document.getElementById('instLog');
+  if (bar) bar.style.width = state.installPct + '%';
+  if (pct) pct.textContent = state.installPct + '%';
+  if (log) {
+    log.innerHTML = state.installLogs.map(l => `<div>${l}</div>`).join('');
+    log.scrollTop = log.scrollHeight;
+  }
+  if (state.installDone) renderFooter();
+}
+
+function runInstallation() {
+  if (state.installing) return;
+  state.installing = true;
+  state.installDone = false;
+  state.installPct = 5;
+  state.installLogs = [];
+  renderFooter();
+  updateInstallDom();
+
+  if (postNative({ type: 'runInstall', config: state })) return;
+
+  /* Standalone browser preview fallback animation */
+  const steps = [
+    [18, '[1/6] Verifying wb_loader.dll (pure ntdll-only, zero CRT)... OK'],
+    [36, `[2/6] Staging x64 & x86 translation shims -> ${state.installDir}`],
+    [54, `[3/6] Arming OS-Delta Engine & preset: ${state.preset} (Caller-Aware Spoof=${state.callerAwareSpoof})`],
+    [72, '[4/6] Loading Curated AppDB (Chrome, Discord, Spotify, Steam, Photoshop, Qt6)...'],
+    [88, '[5/6] Auditing 2026 Root CAs (ISRG X1, DigiCert G2, GTS R1) & TLS 1.3... OK'],
+    [100, state.optDryRun ? '[6/6] Safe Dry-Run complete — zero host registry changes made!' : '[6/6] WinBridge v0.1.0 by Ervin installed & verified!']
+  ];
+  steps.forEach(([p, msg], i) => {
+    setTimeout(() => {
+      state.installPct = p;
+      state.installLogs.push(msg);
+      if (p >= 100) { state.installing = false; state.installDone = true; }
+      updateInstallDom();
+    }, (i + 1) * 420);
+  });
+}
+
+function renderFooter() {
+  const f = document.getElementById('footer');
+  const t = T[state.lang];
+
+  if (state.step === 0) {
+    f.innerHTML = `
+      <button class="btn-back" disabled>${t.back}</button>
+      <div class="slide-pill" id="mainSlide"><div class="slide-thumb">›</div><span class="slide-label">${t.start}</span></div>`;
+    bindSlidePill('mainSlide', () => goStep(1));
+  } else if (state.step === 8) {
+    f.innerHTML = `
+      <button class="btn-back" ${state.installing?'disabled':''} onclick="goStep(7)">${t.back}</button>
+      ${state.installDone
+        ? `<button class="btn-next" onclick="goStep(9)">${t.next}</button>`
+        : `<button class="btn-next" ${state.installing?'disabled':''} onclick="runInstallation()">${t.s9Start}</button>`}`;
+  } else if (state.step === 9) {
+    f.innerHTML = `
+      <button class="btn-back" onclick="goStep(8)">${t.back}</button>
+      <div class="slide-pill" id="finishSlide" style="width:245px"><div class="slide-thumb">›</div><span class="slide-label">${t.s10Launch}</span></div>`;
+    bindSlidePill('finishSlide', () => {
+      if (!postNative({ type: 'launchManager' })) {
+        alert('WinBridge v0.1.0 by Ervin — Setup Complete!');
+      }
+    });
+  } else {
+    f.innerHTML = `
+      <button class="btn-back" onclick="goStep(${state.step - 1})">${t.back}</button>
+      <button class="btn-next" onclick="goStep(${state.step + 1})">${t.next}</button>`;
+  }
+}
+
+function renderStep(animate = true) {
+  const stage = document.getElementById('stage');
+  const prev = stage.querySelector('.step-view.active');
+  if (animate && prev) {
+    prev.classList.remove('active');
+    prev.classList.add('exit-left');
+    setTimeout(() => prev.remove(), 360);
+  } else {
+    stage.innerHTML = '';
+  }
+
+  const view = document.createElement('div');
+  view.className = 'step-view';
+  view.innerHTML = buildStepHtml(state.step);
+  stage.appendChild(view);
+
+  if (animate) {
+    requestAnimationFrame(() => view.classList.add('active'));
+  } else {
+    view.style.transition = 'none';
+    view.classList.add('active');
+  }
+
+  if (state.step === 3) {
+    bindSlidePill('tierSlide', () => goStep(4));
+  }
+  updateProgress();
+  renderFooter();
+}
+
+function goStep(next) {
+  if (next < 0 || next > 9) return;
+  state.step = next;
+  renderStep(true);
+  if (state.step === 8 && !state.installing && !state.installDone) {
+    setTimeout(runInstallation, 350);
+  }
+}
+
+function toggleLang() {
+  state.lang = state.lang === 'tr' ? 'en' : 'tr';
+  renderStep(false);
+}
+
+function closeSetup() {
+  if (!postNative({ type: 'close' })) window.close();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSetup();
+});
+
+initSegments();
+renderStep(false);
+postNative({ type: 'getSystemInfo' });
+</script>
+</body>
+</html>

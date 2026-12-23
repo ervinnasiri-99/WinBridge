@@ -1,0 +1,25 @@
+# Build directories & CMake artifacts
+build/
+out/
+CMakeUserPresets.json
+
+# Visual Studio / MSVC temporary files
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.idb
+*.tlog
+*.log
+*.lastbuildstate
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.swp

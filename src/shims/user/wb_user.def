@@ -1,0 +1,21 @@
+LIBRARY wb_user
+EXPORTS
+    SetProcessDpiAwarenessContext       = WbSetProcessDpiAwarenessContext
+    GetThreadDpiAwarenessContext        = WbGetThreadDpiAwarenessContext
+    GetWindowDpiAwarenessContext        = WbGetWindowDpiAwarenessContext
+    GetAwarenessFromDpiAwarenessContext = WbGetAwarenessFromDpiAwarenessContext
+    AreDpiAwarenessContextsEqual        = WbAreDpiAwarenessContextsEqual
+    GetDpiForSystem                     = WbGetDpiForSystem
+    GetDpiForWindow                     = WbGetDpiForWindow
+    AdjustWindowRectExForDpi            = WbAdjustWindowRectExForDpi
+    GetSystemMetricsForDpi              = WbGetSystemMetricsForDpi
+    SystemParametersInfoForDpi          = WbSystemParametersInfoForDpi
+    EnableNonClientDpiScaling           = WbEnableNonClientDpiScaling
+    SetProcessDpiAwareness              = WbSetProcessDpiAwareness
+    GetDpiForMonitor                    = WbGetDpiForMonitor
+    EnableMouseInPointer                = WbEnableMouseInPointer
+    IsMouseInPointerEnabled             = WbIsMouseInPointerEnabled
+    GetPointerType                      = WbGetPointerType
+    UiaDisconnectProvider               = WbUiaDisconnectProvider
+    UiaDisconnectAllProviders           = WbUiaDisconnectAllProviders
+    DwmSetWindowAttribute               = WbDwmSetWindowAttribute

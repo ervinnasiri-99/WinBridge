@@ -1,0 +1,26 @@
+LIBRARY wb_kernel
+EXPORTS
+    VirtualAlloc2                  = WbVirtualAlloc2
+    VirtualAllocFromApp            = WbVirtualAllocFromApp
+    MapViewOfFile3                 = WbMapViewOfFile3
+    UnmapViewOfFileEx              = WbUnmapViewOfFileEx
+    WaitOnAddress                  = WbWaitOnAddress
+    WakeByAddressSingle            = WbWakeByAddressSingle
+    WakeByAddressAll               = WbWakeByAddressAll
+    GetSystemTimePreciseAsFileTime = WbGetSystemTimePreciseAsFileTime
+    SetThreadDescription           = WbSetThreadDescription
+    GetThreadDescription           = WbGetThreadDescription
+    CreatePseudoConsole            = WbCreatePseudoConsole
+    ResizePseudoConsole            = WbResizePseudoConsole
+    ClosePseudoConsole             = WbClosePseudoConsole
+    PrefetchVirtualMemory          = WbPrefetchVirtualMemory
+    SetProcessMitigationPolicy     = WbSetProcessMitigationPolicy
+    GetProcessMitigationPolicy     = WbGetProcessMitigationPolicy
+    IsEnclaveTypeSupported         = WbIsEnclaveTypeSupported
+    CompareObjectHandles           = WbCompareObjectHandles
+    GetCurrentPackageFullName      = WbGetCurrentPackageFullName
+    GetCurrentPackageFamilyName    = WbGetCurrentPackageFamilyName
+    GetCurrentPackageId            = WbGetCurrentPackageId
+    CopyFile2                      = WbCopyFile2
+    PathCchCombineEx               = WbPathCchCombineEx
+    GetSystemCpuSetInformation     = WbGetSystemCpuSetInformation

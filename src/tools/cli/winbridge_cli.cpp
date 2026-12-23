@@ -1,0 +1,178 @@
+/*
+ * WinBridge — Command-Line Interface & Diagnostics Tool (winbridge-cli.exe)
+ * Author: Ervin (2026) | License: MIT
+ */
+
+#include <windows.h>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "winbridge/wb_common.h"
+#include "winbridge/wb_certs.h"
+#include "winbridge/wb_ioctl.h"
+#include "pe_scanner/wb_pe_scanner.h"
+#include "common/wb_config_store.h"
+
+static void PrintHelp() {
+    std::wcout
+        << L"WinBridge CLI v" << WINBRIDGE_VERSION_STR_W << L" - Windows 10/11 Layer for Win7 & Win8.1 (by Ervin)\n\n"
+        << L"Commands:\n"
+        << L"  doctor                               Show OS-Delta, driver, TLS 1.2/1.3 & Root CA health\n"
+        << L"  scan <file.exe|dll> [--json] [--tr]  Analyze PE imports & Win7/Win8.1 compatibility %\n"
+        << L"  enable <file.exe> [--os=win10|win11] [--ifeo]\n"
+        << L"                                       Register per-app WinBridge profile\n"
+        << L"  disable <file.exe>                   Remove per-app WinBridge profile\n"
+        << L"  list                                 List configured WinBridge app profiles\n"
+        << L"  certs status                         Audit 2026 Root CA certificates & Schannel TLS\n"
+        << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n";
+}
+
+static int CmdDoctor() {
+    WbInitialize();
+    uint32_t host  = WbGetHostOs();
+    uint32_t delta = WbGetActiveDeltaMask();
+    int drv = WbIsKernelDriverAvailable();
+
+    std::wcout << L"=== WinBridge System Doctor v" << WINBRIDGE_VERSION_STR_W << L" (by Ervin) ===\n";
+#if defined(_WIN64)
+    std::wcout << L"CLI Architecture:     x64\n";
+#else
+    std::wcout << L"CLI Architecture:     x86 (32-bit / WOW64)\n";
+#endif
+    std::wcout << L"Detected Host OS:     ";
+    if (host == WB_HOST_WIN7_SP1)      std::wcout << L"Windows 7 SP1 (NT 6.1)\n";
+    else if (host == WB_HOST_WIN81)    std::wcout << L"Windows 8.1 (NT 6.3)\n";
+    else                               std::wcout << L"Windows 10/11 (NT 10.0+ Host/Test Mode)\n";
+
+    std::wcout << L"Active OS-Delta:      ";
+    if (delta == WB_DELTA_NONE)        std::wcout << L"None (Native NT 10.0+)\n";
+    else {
+        if (delta & WB_DELTA_NT61_TO_63)  std::wcout << L"[NT 6.1 -> 6.3] ";
+        if (delta & WB_DELTA_NT63_TO_100) std::wcout << L"[NT 6.3 -> 10.0] ";
+        if (delta & WB_DELTA_SIMULATED)   std::wcout << L"(Simulated)";
+        std::wcout << L"\n";
+    }
+
+    std::wcout << L"Kernel Companion:     "
+               << (drv ? L"CONNECTED (winbridge.sys active)\n" : L"Not loaded (Pure User-Mode active - no Test Signing needed)\n");
+
+    WB_CERT_AUDIT audit = {};
+    if (WbInspectRootCaStore(&audit)) {
+        std::wcout << L"Trusted Root CAs:     " << audit.total_root_certs << L" installed\n";
+        std::wcout << L"  ISRG Root X1:       " << (audit.has_isrg_root_x1 ? L"OK" : L"MISSING") << L"\n";
+        std::wcout << L"  DigiCert Root G2:   " << (audit.has_digicert_root_g2 ? L"OK" : L"MISSING") << L"\n";
+        std::wcout << L"  Google GTS Root R1: " << (audit.has_gts_root_r1 ? L"OK" : L"MISSING") << L"\n";
+        std::wcout << L"Schannel TLS 1.2:     " << (audit.tls12_schannel_enabled ? L"Enabled" : L"Disabled (run certs sync)") << L"\n";
+        std::wcout << L"WinBridge TLS 1.3:    " << (audit.tls13_capable ? L"Ready" : L"Unavailable") << L"\n";
+    }
+
+    HMODULE hWddm2 = LoadLibraryW(L"d3d12_wddm2.dll");
+    std::wcout << L"WDDM2Win7 Backend:    " << (hWddm2 ? L"Detected\n" : L"Not installed (DX11/DXCore fallback ready)\n");
+    if (hWddm2) FreeLibrary(hWddm2);
+
+    auto profiles = winbridge::ListAppProfiles();
+    std::wcout << L"Configured Profiles:  " << profiles.size() << L"\n";
+    return 0;
+}
+
+static int CmdDriverStatus() {
+    HANDLE hDev = CreateFileW(WB_DRV_USER_PATH_W, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hDev == INVALID_HANDLE_VALUE) {
+        std::wcout << L"winbridge.sys status: Not loaded (WinBridge user-mode core works without it).\n";
+        return 0;
+    }
+
+    WB_DRV_VERSION_INFO ver = {};
+    DWORD returned = 0;
+    if (DeviceIoControl(hDev, IOCTL_WB_GET_VERSION, nullptr, 0, &ver, sizeof(ver), &returned, nullptr)) {
+        std::wcout << L"winbridge.sys v" << ver.major << L"." << ver.minor << L"." << ver.patch
+                   << L" running on NT " << ver.nt_major << L"." << ver.nt_minor << L"." << ver.nt_build << L"\n"
+                   << L"  Process Callback: " << (ver.process_callback_active ? L"Active" : L"Inactive") << L"\n"
+                   << L"  Image Callback:   " << (ver.image_callback_active ? L"Active" : L"Inactive") << L"\n";
+    }
+    WB_DRV_TELEMETRY tel = {};
+    if (DeviceIoControl(hDev, IOCTL_WB_GET_TELEMETRY, nullptr, 0, &tel, sizeof(tel), &returned, nullptr)) {
+        std::wcout << L"  Policies Active:  " << tel.active_policy_count << L"\n"
+                   << L"  Observed Procs:   " << tel.processes_observed << L"\n"
+                   << L"  Matched Procs:    " << tel.processes_matched << L"\n"
+                   << L"  Services Matched: " << tel.services_matched << L"\n"
+                   << L"  Children Prop.:   " << tel.children_propagated << L"\n";
+    }
+    CloseHandle(hDev);
+    return 0;
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 2) {
+        PrintHelp();
+        return 0;
+    }
+
+    std::wstring cmd = argv[1];
+    if (cmd == L"doctor") {
+        return CmdDoctor();
+    } else if (cmd == L"scan" && argc >= 3) {
+        std::wstring file = argv[2];
+        bool asJson = false;
+        bool tr = false;
+        for (int i = 3; i < argc; ++i) {
+            if (std::wstring(argv[i]) == L"--json") asJson = true;
+            if (std::wstring(argv[i]) == L"--tr")   tr = true;
+        }
+        auto rep = winbridge::ScanPeFile(file);
+        std::cout << (asJson ? winbridge::FormatPeScanReportJson(rep)
+                             : winbridge::FormatPeScanReportText(rep, tr));
+        return rep.valid ? 0 : 1;
+    } else if (cmd == L"enable" && argc >= 3) {
+        winbridge::AppProfile p;
+        p.exe_path  = argv[2];
+        p.exe_name  = winbridge::ExtractBaseName(p.exe_path);
+        p.target_os = WB_TARGET_WIN10_22H2;
+        p.flags     = WB_FLAGS_DEFAULT;
+        bool useIfeo = false;
+        for (int i = 3; i < argc; ++i) {
+            std::wstring a = argv[i];
+            if (a == L"--os=win11") p.target_os = WB_TARGET_WIN11_24H2;
+            if (a == L"--ifeo")     useIfeo = true;
+        }
+        std::wstring err;
+        if (!winbridge::SaveAppProfile(p, useIfeo, err)) {
+            std::wcerr << L"Failed: " << err << L"\n";
+            return 1;
+        }
+        std::wcout << L"Enabled WinBridge profile for " << p.exe_name << L"\n";
+        if (!err.empty()) std::wcout << L"Note: " << err << L"\n";
+        return 0;
+    } else if (cmd == L"disable" && argc >= 3) {
+        std::wstring err;
+        winbridge::RemoveAppProfile(argv[2], err);
+        std::wcout << L"Removed WinBridge profile for " << argv[2] << L"\n";
+        return 0;
+    } else if (cmd == L"list") {
+        auto list = winbridge::ListAppProfiles();
+        std::wcout << L"Configured WinBridge Profiles (" << list.size() << L"):\n";
+        for (const auto& p : list) {
+            std::wcout << L"  - " << p.exe_name
+                       << L" | Target=" << (p.target_os == WB_TARGET_WIN11_24H2 ? L"Win11" : L"Win10")
+                       << L" | IFEO=" << (p.use_ifeo ? L"Yes" : L"Portable")
+                       << L" | " << p.exe_path << L"\n";
+        }
+        return 0;
+    } else if (cmd == L"certs") {
+        WB_CERT_AUDIT audit = {};
+        WbInspectRootCaStore(&audit);
+        std::wcout << L"Root CAs: " << audit.total_root_certs
+                   << L" | ISRG X1: " << (audit.has_isrg_root_x1 ? L"OK" : L"Missing")
+                   << L" | DigiCert G2: " << (audit.has_digicert_root_g2 ? L"OK" : L"Missing")
+                   << L" | GTS R1: " << (audit.has_gts_root_r1 ? L"OK" : L"Missing")
+                   << L" | TLS 1.2: " << (audit.tls12_schannel_enabled ? L"On" : L"Off") << L"\n";
+        return 0;
+    } else if (cmd == L"driver") {
+        return CmdDriverStatus();
+    }
+
+    PrintHelp();
+    return 0;
+}
