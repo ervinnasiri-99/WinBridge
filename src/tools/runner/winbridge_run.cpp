@@ -258,10 +258,19 @@ int wmain(int argc, wchar_t** argv) {
 
     if (targetIdx < 0) { PrintUsage(); return 1; }
 
-    /* Auto-enable non-destructive Subsystem 10.0 -> 6.1 bypass on real Win7 & Win8.1 */
-    uint32_t hostOs = WbGetHostOs();
-    if (hostOs == WB_HOST_WIN7_SP1 || hostOs == WB_HOST_WIN81) {
-        patchSubsys = true;
+    /* Auto-enable non-destructive Subsystem 10.0 -> 6.1 bypass on real Win7 & Win8.1.
+     * Probe the host with RtlGetVersion directly: calling WbGetHostOs() would initialize
+     * wb_loader inside this runner process and hook its own GetProcAddress, which would make
+     * the static-import probe below think missing exports exist. */
+    {
+        typedef LONG (WINAPI *PFN_RtlGetVersion)(PRTL_OSVERSIONINFOW);
+        auto pRtl = reinterpret_cast<PFN_RtlGetVersion>(
+            GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+        RTL_OSVERSIONINFOW vi = {};
+        vi.dwOSVersionInfoSize = sizeof(vi);
+        if (pRtl && pRtl(&vi) == 0 && vi.dwMajorVersion == 6 && vi.dwMinorVersion <= 3) {
+            patchSubsys = true;
+        }
     }
 
     std::wstring targetExe = argv[targetIdx];

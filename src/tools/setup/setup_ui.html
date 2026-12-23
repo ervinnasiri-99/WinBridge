@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="tr">
 <head>
 <meta charset="UTF-8" />
@@ -362,7 +362,7 @@
       <canvas id="isoCanvas"></canvas>
       <div class="left-badge">
         <span class="dot"></span>
-        <span>WinBridge v0.1.0 &bull; by Ervin</span>
+        <span>WinBridge v0.3.1 &bull; by Ervin</span>
       </div>
     </div>
 
@@ -960,7 +960,7 @@ function runInstallation() {
     [54, `[3/6] Arming OS-Delta Engine & preset: ${state.preset} (Caller-Aware Spoof=${state.callerAwareSpoof})`],
     [72, '[4/6] Loading Curated AppDB (Chrome, Discord, Spotify, Steam, Photoshop, Qt6)...'],
     [88, '[5/6] Auditing 2026 Root CAs (ISRG X1, DigiCert G2, GTS R1) & TLS 1.3... OK'],
-    [100, state.optDryRun ? '[6/6] Safe Dry-Run complete — zero host registry changes made!' : '[6/6] WinBridge v0.1.0 by Ervin installed & verified!']
+    [100, state.optDryRun ? '[6/6] Safe Dry-Run complete — zero host registry changes made!' : '[6/6] WinBridge v0.3.1 by Ervin installed & verified!']
   ];
   steps.forEach(([p, msg], i) => {
     setTimeout(() => {
@@ -993,7 +993,7 @@ function renderFooter() {
       <div class="slide-pill" id="finishSlide" style="width:245px"><div class="slide-thumb">›</div><span class="slide-label">${t.s10Launch}</span></div>`;
     bindSlidePill('finishSlide', () => {
       if (!postNative({ type: 'launchManager' })) {
-        alert('WinBridge v0.1.0 by Ervin — Setup Complete!');
+        alert('WinBridge v0.3.1 by Ervin — Setup Complete!');
       }
     });
   } else {
