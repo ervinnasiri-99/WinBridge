@@ -258,6 +258,12 @@ int wmain(int argc, wchar_t** argv) {
 
     if (targetIdx < 0) { PrintUsage(); return 1; }
 
+    /* Auto-enable non-destructive Subsystem 10.0 -> 6.1 bypass on real Win7 & Win8.1 */
+    uint32_t hostOs = WbGetHostOs();
+    if (hostOs == WB_HOST_WIN7_SP1 || hostOs == WB_HOST_WIN81) {
+        patchSubsys = true;
+    }
+
     std::wstring targetExe = argv[targetIdx];
     std::wstring staticFixups;
     bool isTempExe = false;

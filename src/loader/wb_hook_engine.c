@@ -19,6 +19,8 @@ typedef HMODULE (WINAPI *PFN_LoadLibraryW)(LPCWSTR);
 typedef HMODULE (WINAPI *PFN_LoadLibraryExW)(LPCWSTR, HANDLE, DWORD);
 typedef HMODULE (WINAPI *PFN_LoadLibraryA)(LPCSTR);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
+typedef LPVOID  (WINAPI *PFN_VirtualAlloc)(LPVOID, SIZE_T, DWORD, DWORD);
+typedef BOOL    (WINAPI *PFN_VirtualProtect)(LPVOID, SIZE_T, DWORD, PDWORD);
 typedef BOOL    (WINAPI *PFN_GetVersionExW)(LPOSVERSIONINFOW);
 typedef BOOL    (WINAPI *PFN_CreateProcessW)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
 typedef LPVOID  (WINAPI *PFN_VirtualAllocEx)(HANDLE, LPVOID, SIZE_T, DWORD, DWORD);
@@ -36,6 +38,8 @@ static PFN_LoadLibraryW   g_OrigLoadLibraryW   = NULL;
 static PFN_LoadLibraryExW g_OrigLoadLibraryExW = NULL;
 static PFN_LoadLibraryA   g_OrigLoadLibraryA   = NULL;
 static PFN_GetProcAddress g_OrigGetProcAddress = NULL;
+static PFN_VirtualAlloc   g_OrigVirtualAlloc   = NULL;
+static PFN_VirtualProtect g_OrigVirtualProtect = NULL;
 static PFN_CreateProcessW g_OrigCreateProcessW = NULL;
 
 static const wchar_t* const kShimDllNames[] = {
@@ -296,8 +300,25 @@ static HMODULE WINAPI WbHookedLoadLibraryA(LPCSTR lpLibFileName) {
     return g_OrigLoadLibraryA ? g_OrigLoadLibraryA(lpLibFileName) : NULL;
 }
 
+static LONG WINAPI WbHookedRtlGetVersion(void* lpVersionInformation);
+static LONG WINAPI WbHookedRtlVerifyVersionInfo(RTL_OSVERSIONINFOEXW* lpVer, ULONG dwTypeMask, ULONGLONG dwlCondMask);
+static BOOL WINAPI WbHookedVerifyVersionInfoW(LPOSVERSIONINFOEXW lpVer, DWORD dwTypeMask, DWORDLONG dwlCondMask);
+static BOOL WINAPI WbHookedVerifyVersionInfoA(LPOSVERSIONINFOEXA lpVer, DWORD dwTypeMask, DWORDLONG dwlCondMask);
+static BOOL WINAPI WbHookedGetVersionExW(LPOSVERSIONINFOW lpVersionInformation);
+static BOOL WINAPI WbHookedGetVersionExA(LPOSVERSIONINFOA lpVersionInformation);
+
 static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
     int isName = (lpProcName != NULL && ((ULONG_PTR)lpProcName >> 16) != 0);
+
+    if (isName) {
+        /* Always spoof dynamic version queries (e.g. libuv/Node.js, Go, Rust calling GetProcAddress(ntdll, "RtlGetVersion")) */
+        if (WbStrICmpA(lpProcName, "RtlGetVersion") == 0)        return (FARPROC)WbHookedRtlGetVersion;
+        if (WbStrICmpA(lpProcName, "RtlVerifyVersionInfo") == 0) return (FARPROC)WbHookedRtlVerifyVersionInfo;
+        if (WbStrICmpA(lpProcName, "VerifyVersionInfoW") == 0)   return (FARPROC)WbHookedVerifyVersionInfoW;
+        if (WbStrICmpA(lpProcName, "VerifyVersionInfoA") == 0)   return (FARPROC)WbHookedVerifyVersionInfoA;
+        if (WbStrICmpA(lpProcName, "GetVersionExW") == 0)        return (FARPROC)WbHookedGetVersionExW;
+        if (WbStrICmpA(lpProcName, "GetVersionExA") == 0)        return (FARPROC)WbHookedGetVersionExA;
+    }
 
     if (isName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
         /* 1. VM-less Strict Legacy Mode: refuse host Win10 native pointers for Win8/10-only APIs! */
@@ -320,8 +341,14 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
     FARPROC nativeFn = g_OrigGetProcAddress ? g_OrigGetProcAddress(hModule, lpProcName) : NULL;
     if (nativeFn) return nativeFn;
 
-    /* 2. Normal Fallback on Real Win7/Win8.1: if native DLL lacks the export, serve from WinBridge shims */
-    if (isName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+    /* 2. Normal Fallback on Real Win7/Win8.1: if native DLL lacks the export, serve from WinBridge shims.
+     * Note: Skip dynamic GetProcAddress redirection for VirtualAlloc2/MapViewOfFile3 on real Win7/8.1
+     * because V8/Chromium/Electron probe them to opt into Win10 kernel VAD placeholder-splitting
+     * (VirtualFree MEM_PRESERVE_PLACEHOLDER) and cleanly use their native VirtualAlloc path when NULL. */
+    if (isName &&
+        WbStrICmpA(lpProcName, "VirtualAlloc2") != 0 &&
+        WbStrICmpA(lpProcName, "MapViewOfFile3") != 0 &&
+        _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
         uint32_t redir = 0;
         void* shimFn = WbResolveShimProcA(lpProcName, &redir);
         g_HookReentrant = 0;
@@ -338,8 +365,108 @@ static LONG WINAPI WbHookedRtlGetVersion(void* lpVersionInformation) {
     return WbSpoofRtlGetVersion(lpVersionInformation, _ReturnAddress());
 }
 
+static LPVOID WINAPI WbHookedVirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect) {
+    /* Strip Win10/CFG-only PAGE_TARGETS_INVALID (0x40000000) so V8/Chromium/Electron/Node.js
+     * OS::SetPermissions never fails with ERROR_INVALID_PARAMETER on Win7 / unpatched Win8.1! */
+    DWORD cleanProt = flProtect & ~0x40000000u;
+    DWORD cleanType = flAllocationType & ~(0x00040000u | 0x00004000u);
+    return g_OrigVirtualAlloc ? g_OrigVirtualAlloc(lpAddress, dwSize, cleanType, cleanProt) : NULL;
+}
+
+static BOOL WINAPI WbHookedVirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD lpflOldProtect) {
+    DWORD cleanProt = flNewProtect & ~0x40000000u;
+    return g_OrigVirtualProtect ? g_OrigVirtualProtect(lpAddress, dwSize, cleanProt, lpflOldProtect) : FALSE;
+}
+
 static BOOL WINAPI WbHookedGetVersionExW(LPOSVERSIONINFOW lpVersionInformation) {
     return WbSpoofRtlGetVersion(lpVersionInformation, _ReturnAddress()) == 0 ? TRUE : FALSE;
+}
+
+static BOOL WINAPI WbHookedGetVersionExA(LPOSVERSIONINFOA lpVersionInformation) {
+    if (!lpVersionInformation) return FALSE;
+    WB_OS_VERSION_INFO v;
+    WbGetEffectiveVersion(_ReturnAddress(), &v);
+    lpVersionInformation->dwMajorVersion = v.major;
+    lpVersionInformation->dwMinorVersion = v.minor;
+    lpVersionInformation->dwBuildNumber  = v.build;
+    lpVersionInformation->dwPlatformId   = v.platform_id;
+    lpVersionInformation->szCSDVersion[0] = '\0';
+    if (lpVersionInformation->dwOSVersionInfoSize >= sizeof(OSVERSIONINFOEXA)) {
+        LPOSVERSIONINFOEXA ex = (LPOSVERSIONINFOEXA)lpVersionInformation;
+        ex->wServicePackMajor = v.sp_major;
+        ex->wServicePackMinor = v.sp_minor;
+        ex->wProductType      = 1; /* VER_NT_WORKSTATION */
+    }
+    return TRUE;
+}
+
+static DWORD WINAPI WbHookedGetVersion(void) {
+    WB_OS_VERSION_INFO v;
+    WbGetEffectiveVersion(_ReturnAddress(), &v);
+    return (DWORD)((v.major & 0xFFu) | ((v.minor & 0xFFu) << 8) | ((v.build & 0xFFFFu) << 16));
+}
+
+static int WbCompareVerField(DWORD actual, DWORD expected, DWORD op) {
+    switch (op) {
+        case VER_EQUAL:         return actual == expected;
+        case VER_GREATER:       return actual >  expected;
+        case VER_GREATER_EQUAL: return actual >= expected;
+        case VER_LESS:          return actual <  expected;
+        case VER_LESS_EQUAL:    return actual <= expected;
+        default:                return 1;
+    }
+}
+
+static BOOL WbEvalVerifyVersion(const WB_OS_VERSION_INFO* actual, DWORD reqMaj, DWORD reqMin,
+                                DWORD reqBuild, DWORD typeMask, ULONGLONG condMask) {
+    if (typeMask & VER_MAJORVERSION) {
+        DWORD op = (DWORD)(condMask & 0x7u);
+        if (!WbCompareVerField(actual->major, reqMaj, op)) return FALSE;
+    }
+    if (typeMask & VER_MINORVERSION) {
+        DWORD op = (DWORD)((condMask >> 3) & 0x7u);
+        if ((typeMask & VER_MAJORVERSION) && actual->major > reqMaj &&
+            (op == VER_GREATER_EQUAL || op == VER_GREATER)) {
+            /* e.g. 10.0 >= 6.3 is satisfied by major > reqMaj */
+        } else if (!WbCompareVerField(actual->minor, reqMin, op)) {
+            return FALSE;
+        }
+    }
+    if (typeMask & VER_BUILDNUMBER) {
+        DWORD op = (DWORD)((condMask >> 6) & 0x7u);
+        if ((typeMask & VER_MAJORVERSION) && actual->major > reqMaj &&
+            (op == VER_GREATER_EQUAL || op == VER_GREATER)) {
+            /* satisfied by major > reqMaj */
+        } else if (!WbCompareVerField(actual->build, reqBuild, op)) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+static BOOL WINAPI WbHookedVerifyVersionInfoW(LPOSVERSIONINFOEXW lpVer, DWORD dwTypeMask, DWORDLONG dwlCondMask) {
+    if (!lpVer) return FALSE;
+    WB_OS_VERSION_INFO actual;
+    WbGetEffectiveVersion(_ReturnAddress(), &actual);
+    return WbEvalVerifyVersion(&actual, lpVer->dwMajorVersion, lpVer->dwMinorVersion,
+                               lpVer->dwBuildNumber, dwTypeMask, dwlCondMask);
+}
+
+static BOOL WINAPI WbHookedVerifyVersionInfoA(LPOSVERSIONINFOEXA lpVer, DWORD dwTypeMask, DWORDLONG dwlCondMask) {
+    if (!lpVer) return FALSE;
+    WB_OS_VERSION_INFO actual;
+    WbGetEffectiveVersion(_ReturnAddress(), &actual);
+    return WbEvalVerifyVersion(&actual, lpVer->dwMajorVersion, lpVer->dwMinorVersion,
+                               lpVer->dwBuildNumber, dwTypeMask, dwlCondMask);
+}
+
+static LONG WINAPI WbHookedRtlVerifyVersionInfo(RTL_OSVERSIONINFOEXW* lpVer, ULONG dwTypeMask, ULONGLONG dwlCondMask) {
+    if (!lpVer) return (LONG)0xC000000D; /* STATUS_INVALID_PARAMETER */
+    WB_OS_VERSION_INFO actual;
+    WbGetEffectiveVersion(_ReturnAddress(), &actual);
+    return WbEvalVerifyVersion(&actual, lpVer->dwMajorVersion, lpVer->dwMinorVersion,
+                               lpVer->dwBuildNumber, dwTypeMask, dwlCondMask)
+        ? 0L : (LONG)0xC0000059; /* STATUS_REVISION_MISMATCH */
 }
 
 /* Child Process Propagation (suspends child, early-injects wb_loader.dll, resumes) */
@@ -477,6 +604,8 @@ WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
     if (!g_OrigLoadLibraryExW) g_OrigLoadLibraryExW = (PFN_LoadLibraryExW)WbResolveKernelExport("LoadLibraryExW");
     if (!g_OrigLoadLibraryA)   g_OrigLoadLibraryA   = (PFN_LoadLibraryA)WbResolveKernelExport("LoadLibraryA");
     if (!g_OrigGetProcAddress) g_OrigGetProcAddress = (PFN_GetProcAddress)WbResolveKernelExport("GetProcAddress");
+    if (!g_OrigVirtualAlloc)   g_OrigVirtualAlloc   = (PFN_VirtualAlloc)WbResolveKernelExport("VirtualAlloc");
+    if (!g_OrigVirtualProtect) g_OrigVirtualProtect = (PFN_VirtualProtect)WbResolveKernelExport("VirtualProtect");
     if (!g_OrigCreateProcessW) g_OrigCreateProcessW = (PFN_CreateProcessW)WbResolveKernelExport("CreateProcessW");
 
     WB_PEB* peb = WbGetPeb();
@@ -494,9 +623,16 @@ WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
             hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryExW", (void*)WbHookedLoadLibraryExW, (void**)&g_OrigLoadLibraryExW);
             hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryA",   (void*)WbHookedLoadLibraryA,   (void**)&g_OrigLoadLibraryA);
             hits += WbHookPatchIat(mod, "kernel32.dll", "GetProcAddress", (void*)WbHookedGetProcAddress, (void**)&g_OrigGetProcAddress);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualAlloc",   (void*)WbHookedVirtualAlloc,   (void**)&g_OrigVirtualAlloc);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualProtect", (void*)WbHookedVirtualProtect, (void**)&g_OrigVirtualProtect);
             hits += WbHookPatchIat(mod, "kernel32.dll", "CreateProcessW", (void*)WbHookedCreateProcessW, (void**)&g_OrigCreateProcessW);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExW",  (void*)WbHookedGetVersionExW,  NULL);
-            hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",  (void*)WbHookedRtlGetVersion,  NULL);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExW",     (void*)WbHookedGetVersionExW,     NULL);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExA",     (void*)WbHookedGetVersionExA,     NULL);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersion",        (void*)WbHookedGetVersion,        NULL);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoW",(void*)WbHookedVerifyVersionInfoW,NULL);
+            hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoA",(void*)WbHookedVerifyVersionInfoA,NULL);
+            hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",     (void*)WbHookedRtlGetVersion,     NULL);
+            hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlVerifyVersionInfo",(void*)WbHookedRtlVerifyVersionInfo, NULL);
             if (hits > 0) {
                 g_Stats.iat_modules_hooked++;
                 patchedNow += (uint32_t)hits;

@@ -17,11 +17,11 @@
 
 ## Real Field Screenshots / Gerçek Saha Görüntüleri
 
-### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 312.5 KB)
-![WinBridge 10-Step Fullscreen Liquid Glass Setup](docs/screenshots/setup_fullscreen.png)
+### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 313 KB)
+![WinBridge 10-Step Fullscreen Liquid Glass Setup on Real Windows 8.1 Pro](docs/screenshots/win81_setup_live.png)
 
-### Zero-Bloat Native Win32 Manager (`WinBridgeMgr.exe` — 378.5 KB, TR & EN)
-![WinBridge Native Win32 Manager](docs/screenshots/manager_gui.png)
+### Zero-Bloat Native Win32 Manager (`WinBridgeMgr.exe` — 379 KB, TR & EN on Real Windows 8.1 Pro)
+![WinBridge Native Win32 Manager on Real Windows 8.1 Pro](docs/screenshots/win81_mgr_live.png)
 
 ---
 
@@ -73,6 +73,8 @@ flowchart TD
 
 | Target / Suite | Environment / Mode | Key Verification | Result |
 | :--- | :--- | :--- | :---: |
+| **Node.js `v26.13.1` (V8 `14.6`, Win10+ Only)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | `VerifyVersionInfoW` + `RtlGetVersion` + V8 allocator fix (`require('os').release()` → `10.0.19045`, zero `NODE_SKIP_PLATFORM_CHECK`) | **PASS (`Exit 0`)** |
+| **GitHub CLI `gh v2.106.0` (Go, Subsys 10.0)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Automatic Subsystem `10.0 → 6.1` bypass (fixes `Error 193: ERROR_BAD_EXE_FORMAT`) | **PASS (`Exit 0`)** |
 | **Python `3.15.2` (Win10+ Only)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | `sys.getwindowsversion()` → `10.0.19045` + all 5 Win10 forwarders (`icu`, `dxcore`, `d3d12`, `webauthn`, `xaudio2_9`) | **PASS (`Exit 0`)** |
 | **FFmpeg `9.1` Full (`ffmpeg.exe`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Auto Static-Import Fixup (`KERNEL32!SetThreadDescription`) bypassed `0xC0000139` cleanly | **PASS (`Exit 0`)** |
 | **Root CA Sync (`certs sync`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | SHA-256 pinned `ISRG Root X1`, `Google GTS Root R1`, `DigiCert G2` + Schannel TLS 1.2 | **PASS (3/3 OK)** |

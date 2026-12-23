@@ -540,7 +540,36 @@ static void LaunchBrowserLoopbackFallback() {
         unsigned short port = ntohs(addr.sin_port);
 
         std::wstring url = L"http://127.0.0.1:" + std::to_wstring(port) + L"/";
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+
+        /* Prefer any Chromium-based browser in borderless fullscreen --app mode so legacy
+         * Win7/8.1 systems never open the modern Liquid Glass UI in broken IE11! */
+        const wchar_t* browserCandidates[] = {
+            L"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe",
+            L"%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe",
+            L"%LOCALAPPDATA%\\Google\\Chrome\\Application\\chrome.exe",
+            L"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
+            L"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe",
+            L"%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
+            L"%ProgramFiles%\\Supermium\\chrome.exe",
+            L"%LOCALAPPDATA%\\Supermium\\Application\\chrome.exe"
+        };
+        std::wstring foundBrowser;
+        for (const wchar_t* cand : browserCandidates) {
+            wchar_t expPath[MAX_PATH] = {};
+            ExpandEnvironmentStringsW(cand, expPath, MAX_PATH);
+            if (GetFileAttributesW(expPath) != INVALID_FILE_ATTRIBUTES) {
+                foundBrowser = expPath;
+                break;
+            }
+        }
+        if (!foundBrowser.empty()) {
+            wchar_t profDir[MAX_PATH] = {};
+            ExpandEnvironmentStringsW(L"%TEMP%\\WinBridgeSetupBrowser", profDir, MAX_PATH);
+            std::wstring args = L"--app=" + url + L" --start-fullscreen --no-first-run --no-default-browser-check --user-data-dir=\"" + profDir + L"\"";
+            ShellExecuteW(nullptr, L"open", foundBrowser.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
+        } else {
+            ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
 
         bool running = true;
         for (int reqCount = 0; running && reqCount < 64; ++reqCount) {

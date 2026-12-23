@@ -76,6 +76,34 @@ static int WbConsumePlaceholder(void* base) {
     return found;
 }
 
+typedef struct _WB_MEM_ADDRESS_REQUIREMENTS {
+    PVOID  LowestStartingAddress;
+    PVOID  HighestEndingAddress;
+    SIZE_T Alignment;
+} WB_MEM_ADDRESS_REQUIREMENTS;
+
+typedef struct _WB_MEM_EXTENDED_PARAMETER {
+    uint64_t TypeAndReserved;
+    PVOID    Pointer;
+} WB_MEM_EXTENDED_PARAMETER;
+
+static PVOID WbVirtualAllocAligned(HANDLE hProc, PVOID baseAddr, SIZE_T size,
+                                  ULONG allocType, ULONG prot, SIZE_T alignment) {
+    if (baseAddr || alignment <= 65536 || (alignment & (alignment - 1)) != 0) {
+        return VirtualAllocEx(hProc, baseAddr, size, allocType, prot);
+    }
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        PVOID probe = VirtualAllocEx(hProc, NULL, size + alignment, MEM_RESERVE, PAGE_NOACCESS);
+        if (!probe) return NULL;
+        ULONG_PTR raw = (ULONG_PTR)probe;
+        ULONG_PTR aligned = (raw + alignment - 1) & ~(alignment - 1);
+        VirtualFreeEx(hProc, probe, 0, MEM_RELEASE);
+        PVOID exact = VirtualAllocEx(hProc, (PVOID)aligned, size, allocType, prot);
+        if (exact) return exact;
+    }
+    return VirtualAllocEx(hProc, NULL, size, allocType, prot);
+}
+
 PVOID WINAPI WbVirtualAlloc2(
     HANDLE Process,
     PVOID  BaseAddress,
@@ -85,18 +113,28 @@ PVOID WINAPI WbVirtualAlloc2(
     PVOID  ExtendedParameters,
     ULONG  ParameterCount
 ) {
-    (void)ExtendedParameters;
-    (void)ParameterCount;
+    SIZE_T alignment = 0;
+    if (ExtendedParameters && ParameterCount > 0 && ParameterCount < 16) {
+        const WB_MEM_EXTENDED_PARAMETER* params = (const WB_MEM_EXTENDED_PARAMETER*)ExtendedParameters;
+        for (ULONG i = 0; i < ParameterCount; ++i) {
+            if ((params[i].TypeAndReserved & 0xFFu) == 1 /* MemExtendedParameterAddressRequirements */ &&
+                params[i].Pointer) {
+                const WB_MEM_ADDRESS_REQUIREMENTS* req =
+                    (const WB_MEM_ADDRESS_REQUIREMENTS*)params[i].Pointer;
+                alignment = req->Alignment;
+            }
+        }
+    }
 
     HANDLE hProc = Process ? Process : GetCurrentProcess();
     ULONG cleanType = AllocationType & ~(MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER);
 
     if (AllocationType & MEM_RESERVE_PLACEHOLDER) {
         if (cleanType == 0) cleanType = MEM_RESERVE;
-        PVOID p = VirtualAllocEx(hProc, BaseAddress, Size, cleanType, PAGE_NOACCESS);
+        PVOID p = WbVirtualAllocAligned(hProc, BaseAddress, Size, cleanType, PAGE_NOACCESS, alignment);
         if (p) {
             WbTrackPlaceholder(p, Size);
-            WbLogEvent(WB_LOG_TRACE, "wb_kernel", "VirtualAlloc2 reserved placeholder region");
+            WbLogEvent(WB_LOG_TRACE, "wb_kernel", "VirtualAlloc2 reserved aligned placeholder region");
         }
         return p;
     }
@@ -106,10 +144,10 @@ PVOID WINAPI WbVirtualAlloc2(
             VirtualFreeEx(hProc, BaseAddress, 0, MEM_RELEASE);
         }
         if (cleanType == 0) cleanType = MEM_RESERVE | MEM_COMMIT;
-        return VirtualAllocEx(hProc, BaseAddress, Size, cleanType, PageProtection);
+        return WbVirtualAllocAligned(hProc, BaseAddress, Size, cleanType, PageProtection, alignment);
     }
 
-    return VirtualAllocEx(hProc, BaseAddress, Size, cleanType ? cleanType : AllocationType, PageProtection);
+    return WbVirtualAllocAligned(hProc, BaseAddress, Size, cleanType ? cleanType : AllocationType, PageProtection, alignment);
 }
 
 PVOID WINAPI WbVirtualAllocFromApp(PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG Protection) {
