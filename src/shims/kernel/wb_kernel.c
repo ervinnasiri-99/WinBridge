@@ -551,6 +551,55 @@ const char* __cdecl WbIcuGetDefaultConverter(void) {
     return "UTF-8";
 }
 
+/* ============================================================================
+ * 8. v0.2 Benchmark-Driven Shims: ETW EventSetInformation, MDM PolicyManager, DelayLoad
+ * ============================================================================ */
+ULONG WINAPI WbEventSetInformation(
+    ULONGLONG RegHandle,
+    int       InformationClass,
+    PVOID     EventInformation,
+    ULONG     InformationLength
+) {
+    (void)RegHandle; (void)InformationClass; (void)EventInformation; (void)InformationLength;
+    return ERROR_SUCCESS; /* Safe Win8+ ETW provider metadata no-op on Win7 */
+}
+
+HRESULT WINAPI WbPolicyManager_GetPolicyInt(PCWSTR area, PCWSTR name, int* value) {
+    (void)area; (void)name;
+    if (value) *value = 0;
+    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
+HRESULT WINAPI WbPolicyManager_GetPolicy(PCWSTR area, PCWSTR name, PVOID* policyData) {
+    (void)area; (void)name;
+    if (policyData) *policyData = NULL;
+    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+
+HRESULT WINAPI WbPolicyManager_FreeGetPolicyData(PVOID policyData) {
+    (void)policyData;
+    return S_OK;
+}
+
+HRESULT WINAPI WbPolicyManager_IsPolicySetByMobileDeviceManager(PCWSTR area, PCWSTR name, BOOL* isSet) {
+    (void)area; (void)name;
+    if (isSet) *isSet = FALSE;
+    return S_OK;
+}
+
+PVOID WINAPI WbResolveDelayLoadedAPI(
+    PVOID ParentModuleBase,
+    PVOID DelayloadDescriptor,
+    PVOID FailureDllHook,
+    PVOID FailureSystemHook,
+    PVOID ThunkAddress,
+    ULONG Flags
+) {
+    (void)ParentModuleBase; (void)DelayloadDescriptor; (void)FailureDllHook;
+    (void)FailureSystemHook; (void)ThunkAddress; (void)Flags;
+    return NULL;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

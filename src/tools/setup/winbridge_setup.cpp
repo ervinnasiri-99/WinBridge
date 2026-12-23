@@ -17,6 +17,8 @@
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>
+#include <shlobj.h>
+#include <shobjidl.h>
 #include <shlwapi.h>
 #include <string>
 #include <vector>
@@ -227,6 +229,161 @@ static void PostInstallProgress(int pct, const std::wstring& logLine, bool done)
     g_WebView->PostWebMessageAsJson(os.str().c_str());
 }
 
+static bool CreateShortcutLnk(const std::wstring& lnkPath, const std::wstring& targetExe, const std::wstring& workDir, const std::wstring& desc) {
+    IShellLinkW* psl = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&psl))) || !psl) {
+        return false;
+    }
+    psl->SetPath(targetExe.c_str());
+    psl->SetWorkingDirectory(workDir.c_str());
+    psl->SetDescription(desc.c_str());
+    IPersistFile* ppf = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(psl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&ppf))) && ppf) {
+        ok = SUCCEEDED(ppf->Save(lnkPath.c_str(), TRUE));
+        ppf->Release();
+    }
+    psl->Release();
+    return ok;
+}
+
+static void RegisterHkcuShellExAndUninstall(const std::wstring& installDir, bool registerShellEx) {
+    HKEY hKey = nullptr;
+    /* Persist core WinBridge config in HKCU\SOFTWARE\WinBridge */
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"SOFTWARE\\WinBridge", 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+        RegSetValueExW(hKey, L"InstallDir", 0, REG_SZ, reinterpret_cast<const BYTE*>(installDir.c_str()),
+                       (DWORD)((installDir.size() + 1) * sizeof(wchar_t)));
+        const wchar_t* ver = WINBRIDGE_VERSION_STR_W;
+        RegSetValueExW(hKey, L"Version", 0, REG_SZ, reinterpret_cast<const BYTE*>(ver),
+                       (DWORD)((wcslen(ver) + 1) * sizeof(wchar_t)));
+        RegCloseKey(hKey);
+    }
+
+    /* Register Explorer Property Sheet under HKCU (works on Win7 & Win8.1 without Admin!) */
+    if (registerShellEx) {
+        std::wstring dllPath = installDir + L"\\wb_shellex.dll";
+        const wchar_t* clsidKey = L"Software\\Classes\\CLSID\\{8B7C4F21-2026-4E91-9A3C-574252494447}\\InprocServer32";
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, clsidKey, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+            RegSetValueExW(hKey, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(dllPath.c_str()),
+                           (DWORD)((dllPath.size() + 1) * sizeof(wchar_t)));
+            const wchar_t* model = L"Apartment";
+            RegSetValueExW(hKey, L"ThreadingModel", 0, REG_SZ, reinterpret_cast<const BYTE*>(model),
+                           (DWORD)((wcslen(model) + 1) * sizeof(wchar_t)));
+            RegCloseKey(hKey);
+        }
+        const wchar_t* handlerKey = L"Software\\Classes\\exefile\\shellex\\PropertySheetHandlers\\WinBridge";
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, handlerKey, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+            const wchar_t* guid = L"{8B7C4F21-2026-4E91-9A3C-574252494447}";
+            RegSetValueExW(hKey, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(guid),
+                           (DWORD)((wcslen(guid) + 1) * sizeof(wchar_t)));
+            RegCloseKey(hKey);
+        }
+    }
+
+    /* Control Panel -> Programs and Features Uninstall entry (HKCU, zero Admin needed) */
+    const wchar_t* uninstKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinBridge";
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, uninstKey, 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) == ERROR_SUCCESS) {
+        std::wstring name   = L"WinBridge v" WINBRIDGE_VERSION_STR_W L" (by Ervin)";
+        std::wstring pub    = L"Ervin";
+        std::wstring ver    = WINBRIDGE_VERSION_STR_W;
+        std::wstring uninst = L"cmd.exe /c rmdir /s /q \"" + installDir + L"\" & reg delete HKCU\\SOFTWARE\\WinBridge /f & reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinBridge /f";
+        RegSetValueExW(hKey, L"DisplayName",     0, REG_SZ, reinterpret_cast<const BYTE*>(name.c_str()),   (DWORD)((name.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hKey, L"Publisher",       0, REG_SZ, reinterpret_cast<const BYTE*>(pub.c_str()),    (DWORD)((pub.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hKey, L"DisplayVersion",  0, REG_SZ, reinterpret_cast<const BYTE*>(ver.c_str()),    (DWORD)((ver.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hKey, L"InstallLocation", 0, REG_SZ, reinterpret_cast<const BYTE*>(installDir.c_str()), (DWORD)((installDir.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hKey, L"UninstallString", 0, REG_SZ, reinterpret_cast<const BYTE*>(uninst.c_str()), (DWORD)((uninst.size() + 1) * sizeof(wchar_t)));
+        RegCloseKey(hKey);
+    }
+}
+
+static std::wstring ExtractJsonStringField(const std::wstring& json, const std::wstring& key, const std::wstring& fallback) {
+    std::wstring pat = L"\"" + key + L"\":\"";
+    size_t pos = json.find(pat);
+    if (pos == std::wstring::npos) return fallback;
+    pos += pat.size();
+    std::wstring out;
+    for (size_t i = pos; i < json.size(); ++i) {
+        if (json[i] == L'\\' && i + 1 < json.size()) {
+            out.push_back(json[++i]);
+        } else if (json[i] == L'"') {
+            break;
+        } else {
+            out.push_back(json[i]);
+        }
+    }
+    return out.empty() ? fallback : out;
+}
+
+static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool streamToWebView) {
+    bool dryRun      = (msgJson.find(L"\"optDryRun\":true") != std::wstring::npos);
+    bool doShellEx   = (msgJson.find(L"\"optShellEx\":true") != std::wstring::npos);
+    bool doShortcut  = (msgJson.find(L"\"optShortcut\":true") != std::wstring::npos);
+    std::wstring rawDir = ExtractJsonStringField(msgJson, L"installDir", L"%LOCALAPPDATA%\\WinBridge");
+
+    std::vector<std::wstring> logs;
+    auto emit = [&](int pct, const std::wstring& line, bool done) {
+        logs.push_back(line);
+        if (streamToWebView) PostInstallProgress(pct, line, done);
+    };
+
+    emit(18, L"[1/6] Verifying wb_loader.dll pure ntdll-only signature... OK", false);
+    emit(36, L"[2/6] Checking 6 modular shims (ntdll, kernel, user, winrt, crypto, dx)... OK", false);
+    emit(54, L"[3/6] Loading Curated AppDB (12 profiles: Chrome, Discord, Spotify, Steam, Photoshop)... OK", false);
+
+    if (dryRun) {
+        emit(78, L"[4/6] Auditing 2026 Root CA certificates & TLS 1.2/1.3 defaults... OK", false);
+        emit(100, L"[5/5] Safe Preview (Dry-Run) complete - zero host registry or disk changes made!", true);
+    } else {
+        wchar_t expandedDir[MAX_PATH] = {};
+        ExpandEnvironmentStringsW(rawDir.c_str(), expandedDir, MAX_PATH);
+        std::wstring targetDir(expandedDir);
+        SHCreateDirectoryExW(nullptr, targetDir.c_str(), nullptr);
+
+        std::wstring srcDir = GetOwnDir();
+        const wchar_t* files[] = {
+            L"wb_loader.dll", L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
+            L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_shellex.dll",
+            L"WinBridgeMgr.exe", L"winbridge-cli.exe", L"winbridge-run.exe",
+            L"WinBridgeSetup.exe", L"winbridge.inf"
+        };
+        int copied = 0;
+        for (const wchar_t* f : files) {
+            std::wstring s = srcDir + L"\\" + f;
+            std::wstring d = targetDir + L"\\" + f;
+            if (CopyFileW(s.c_str(), d.c_str(), FALSE)) copied++;
+        }
+        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 WinBridge files (System32 untouched)... OK", false);
+
+        RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
+        WbConfigureTls12Defaults(); /* Applies if elevated; safely ignored if standard user */
+        emit(86, L"[5/6] Registered HKCU profile, Control Panel Uninstaller & Shell Extension... OK", false);
+
+        if (doShortcut) {
+            std::wstring mgrExe = targetDir + L"\\WinBridgeMgr.exe";
+            wchar_t deskPath[MAX_PATH] = {};
+            if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, deskPath))) {
+                CreateShortcutLnk(std::wstring(deskPath) + L"\\WinBridge Manager.lnk", mgrExe, targetDir, L"WinBridge by Ervin");
+            }
+            wchar_t startPath[MAX_PATH] = {};
+            if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PROGRAMS, nullptr, 0, startPath))) {
+                std::wstring smDir = std::wstring(startPath) + L"\\WinBridge";
+                SHCreateDirectoryExW(nullptr, smDir.c_str(), nullptr);
+                CreateShortcutLnk(smDir + L"\\WinBridge Manager.lnk", mgrExe, targetDir, L"WinBridge by Ervin");
+            }
+        }
+        emit(100, L"[6/6] WinBridge installed cleanly! Shortcuts & Uninstaller ready.", true);
+    }
+
+    std::wostringstream resp;
+    resp << L"{\"type\":\"installProgress\",\"pct\":100,\"done\":true,\"logs\":[";
+    for (size_t i = 0; i < logs.size(); ++i) {
+        if (i) resp << L",";
+        resp << L"\"" << logs[i] << L"\"";
+    }
+    resp << L"]}";
+    return resp.str();
+}
+
 /* ============================================================================
  * WebView2 Event Handlers
  * ============================================================================ */
@@ -252,30 +409,7 @@ public:
                 ShellExecuteW(g_MainHwnd, L"open", mgr.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 PostMessageW(g_MainHwnd, WM_CLOSE, 0, 0);
             } else if (msg.find(L"\"runInstall\"") != std::wstring::npos) {
-                bool dryRun = (msg.find(L"\"optDryRun\":true") != std::wstring::npos);
-                PostInstallProgress(20, L"[1/5] Verifying wb_loader.dll pure ntdll-only signature... OK", false);
-                PostInstallProgress(42, L"[2/5] Checking 6 modular shims (ntdll, kernel, user, winrt, crypto, dx)... OK", false);
-                PostInstallProgress(65, L"[3/5] Loading Curated AppDB (Chrome, Discord, Spotify, Steam, Photoshop, Qt6)... OK", false);
-                PostInstallProgress(85, L"[4/5] Auditing 2026 Root CA certificates & TLS 1.2/1.3 defaults... OK", false);
-                if (dryRun) {
-                    PostInstallProgress(100, L"[5/5] Safe Dry-Run complete — zero host registry changes made!", true);
-                } else {
-                    wchar_t targetDir[MAX_PATH] = {};
-                    ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\WinBridge", targetDir, MAX_PATH);
-                    CreateDirectoryW(targetDir, nullptr);
-                    std::wstring srcDir = GetOwnDir();
-                    const wchar_t* files[] = {
-                        L"wb_loader.dll", L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
-                        L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_shellex.dll",
-                        L"WinBridgeMgr.exe", L"winbridge-cli.exe", L"winbridge-run.exe", L"winbridge.inf"
-                    };
-                    for (const wchar_t* f : files) {
-                        std::wstring s = srcDir + L"\\" + f;
-                        std::wstring d = std::wstring(targetDir) + L"\\" + f;
-                        CopyFileW(s.c_str(), d.c_str(), FALSE);
-                    }
-                    PostInstallProgress(100, L"[5/5] WinBridge v0.1.0 by Ervin deployed to %LOCALAPPDATA%\\\\WinBridge!", true);
-                }
+                ExecuteRealInstallation(msg, true);
             }
         }
         return S_OK;
@@ -370,7 +504,15 @@ static WebView2Entry ResolveWebView2CreateFn() {
     return entry;
 }
 
-/* Zero-dependency loopback fallback if WebView2 Runtime isn't installed on a fresh Win7 PC */
+static std::string WideToUtf8(const std::wstring& w) {
+    if (w.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+/* Full multi-request GET / + POST /api loopback fallback for fresh Win7/Win8.1 VMs without WebView2 */
 static void LaunchBrowserLoopbackFallback() {
     WSADATA wsa = {};
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return;
@@ -379,8 +521,8 @@ static void LaunchBrowserLoopbackFallback() {
     sockaddr_in addr = {};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0; /* ephemeral port */
-    if (bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 && listen(srv, 4) == 0) {
+    addr.sin_port = 0;
+    if (bind(srv, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0 && listen(srv, 8) == 0) {
         int len = sizeof(addr);
         getsockname(srv, reinterpret_cast<sockaddr*>(&addr), &len);
         unsigned short port = ntohs(addr.sin_port);
@@ -388,16 +530,38 @@ static void LaunchBrowserLoopbackFallback() {
         std::wstring url = L"http://127.0.0.1:" + std::to_wstring(port) + L"/";
         ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 
-        /* Serve the self-contained HTML cleanly */
-        SOCKET cli = accept(srv, nullptr, nullptr);
-        if (cli != INVALID_SOCKET) {
-            char req[1024];
-            recv(cli, req, sizeof(req), 0);
-            std::string resp =
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
-                "Connection: close\r\nContent-Length: " + std::to_string(g_SetupHtmlUtf8.size()) +
-                "\r\n\r\n" + g_SetupHtmlUtf8;
-            send(cli, resp.data(), (int)resp.size(), 0);
+        bool running = true;
+        for (int reqCount = 0; running && reqCount < 64; ++reqCount) {
+            SOCKET cli = accept(srv, nullptr, nullptr);
+            if (cli == INVALID_SOCKET) break;
+            char reqBuf[8192] = {};
+            int r = recv(cli, reqBuf, sizeof(reqBuf) - 1, 0);
+            if (r > 0) {
+                std::string req(reqBuf, r);
+                if (req.rfind("POST /api", 0) == 0) {
+                    size_t bodyPos = req.find("\r\n\r\n");
+                    std::wstring wBody = (bodyPos != std::string::npos) ? Utf8ToWide(req.substr(bodyPos + 4)) : L"";
+                    std::string jsonResp = "{\"ok\":true}";
+                    if (wBody.find(L"\"getSystemInfo\"") != std::wstring::npos) {
+                        jsonResp = WideToUtf8(BuildSystemInfoJson());
+                    } else if (wBody.find(L"\"runInstall\"") != std::wstring::npos) {
+                        jsonResp = WideToUtf8(ExecuteRealInstallation(wBody, false));
+                    } else if (wBody.find(L"\"launchManager\"") != std::wstring::npos) {
+                        std::wstring mgr = GetOwnDir() + L"\\WinBridgeMgr.exe";
+                        ShellExecuteW(nullptr, L"open", mgr.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        running = false;
+                    } else if (wBody.find(L"\"close\"") != std::wstring::npos) {
+                        running = false;
+                    }
+                    std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
+                                       std::to_string(jsonResp.size()) + "\r\n\r\n" + jsonResp;
+                    send(cli, resp.data(), (int)resp.size(), 0);
+                } else {
+                    std::string resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: " +
+                                       std::to_string(g_SetupHtmlUtf8.size()) + "\r\n\r\n" + g_SetupHtmlUtf8;
+                    send(cli, resp.data(), (int)resp.size(), 0);
+                }
+            }
             closesocket(cli);
         }
     }

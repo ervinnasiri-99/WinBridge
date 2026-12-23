@@ -38,3 +38,9 @@ EXPORTS
     u_getVersion                   = WbIcuGetVersion
     uloc_getDefault                = WbIcuGetDefaultLocale
     ucnv_getDefaultName            = WbIcuGetDefaultConverter
+    EventSetInformation            = WbEventSetInformation
+    PolicyManager_GetPolicyInt     = WbPolicyManager_GetPolicyInt
+    PolicyManager_GetPolicy        = WbPolicyManager_GetPolicy
+    PolicyManager_FreeGetPolicyData = WbPolicyManager_FreeGetPolicyData
+    PolicyManager_IsPolicySetByMobileDeviceManager = WbPolicyManager_IsPolicySetByMobileDeviceManager
+    ResolveDelayLoadedAPI          = WbResolveDelayLoadedAPI

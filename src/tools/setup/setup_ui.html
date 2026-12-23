@@ -643,22 +643,36 @@ function postNative(obj) {
     window.chrome.webview.postMessage(obj);
     return true;
   }
+  if (window.location && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
+    fetch('/api', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(obj)
+    }).then(r => r.json()).then(handleNativeMessage).catch(() => {});
+    return true;
+  }
   return false;
+}
+
+function handleNativeMessage(msg) {
+  if (!msg) return;
+  if (msg.type === 'systemInfo') {
+    state.sysInfo = Object.assign(state.sysInfo, msg.data);
+    state.optDryRun = !state.sysInfo.isLegacyOs;
+    if (state.step === 2 || state.step === 7) renderStep();
+  } else if (msg.type === 'installProgress') {
+    state.installPct = msg.pct;
+    if (msg.log) state.installLogs.push(msg.log);
+    if (msg.logs && Array.isArray(msg.logs)) state.installLogs.push(...msg.logs);
+    if (msg.done) { state.installing = false; state.installDone = true; }
+    updateInstallDom();
+  }
 }
 
 if (window.chrome && window.chrome.webview) {
   window.chrome.webview.addEventListener('message', (e) => {
     const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-    if (msg.type === 'systemInfo') {
-      state.sysInfo = Object.assign(state.sysInfo, msg.data);
-      state.optDryRun = !state.sysInfo.isLegacyOs;
-      if (state.step === 2 || state.step === 7) renderStep();
-    } else if (msg.type === 'installProgress') {
-      state.installPct = msg.pct;
-      if (msg.log) state.installLogs.push(msg.log);
-      if (msg.done) { state.installing = false; state.installDone = true; }
-      updateInstallDom();
-    }
+    handleNativeMessage(msg);
   });
 }
 

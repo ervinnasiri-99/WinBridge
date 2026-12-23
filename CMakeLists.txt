@@ -183,7 +183,7 @@ add_executable(WinBridgeSetup WIN32
 )
 target_link_libraries(WinBridgeSetup PRIVATE
     wb_tools_common wb_loader wb_crypto_net
-    ole32.lib shell32.lib advapi32.lib user32.lib gdi32.lib ws2_32.lib shlwapi.lib
+    ole32.lib uuid.lib shell32.lib advapi32.lib user32.lib gdi32.lib ws2_32.lib shlwapi.lib
 )
 
 add_library(wb_shellex SHARED
