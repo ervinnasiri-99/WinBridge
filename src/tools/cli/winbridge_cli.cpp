@@ -24,7 +24,7 @@ static void PrintHelp() {
         << L"                                       Register per-app WinBridge profile\n"
         << L"  disable <file.exe>                   Remove per-app WinBridge profile\n"
         << L"  list                                 List configured WinBridge app profiles\n"
-        << L"  certs status                         Audit 2026 Root CA certificates & Schannel TLS\n"
+        << L"  certs [status|sync]                  Audit or sync 2026 pinned Root CAs & Schannel TLS 1.2\n"
         << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n"
         << L"  service-redirect <dir>               Deploy local WinBridge shims for Windows Services / Launchers\n";
 }
@@ -162,6 +162,14 @@ int wmain(int argc, wchar_t** argv) {
         }
         return 0;
     } else if (cmd == L"certs") {
+        std::wstring sub = (argc >= 3) ? argv[2] : L"status";
+        if (sub == L"sync") {
+            int installed = 0, tlsOk = 0;
+            std::wcout << L"Syncing 2026 pinned Root CAs (ISRG Root X1, Google GTS Root R1, DigiCert G2)...\n";
+            WbSyncRootCaStore(&installed, &tlsOk);
+            std::wcout << L"Installed/Verified: " << installed << L"/3 Root CAs | Schannel TLS 1.2 Config: "
+                       << (tlsOk ? L"Updated" : L"Skipped (run as Admin for HKLM)") << L"\n";
+        }
         WB_CERT_AUDIT audit = {};
         WbInspectRootCaStore(&audit);
         std::wcout << L"Root CAs: " << audit.total_root_certs
@@ -190,7 +198,17 @@ int wmain(int argc, wchar_t** argv) {
             std::wstring d = dstDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) copied++;
         }
-        std::wcout << L"Service Redirect deployed " << copied << L"/7 WinBridge shims to " << dstDir << L"\n";
+        const wchar_t* fwds[] = {
+            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"xaudio2_9.dll"
+        };
+        int fwdCopied = 0;
+        for (const wchar_t* f : fwds) {
+            std::wstring s = srcDir + L"\\win10_shims\\" + f;
+            std::wstring d = dstDir + L"\\" + f;
+            if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
+        }
+        std::wcout << L"Service Redirect deployed " << copied << L"/7 core shims + "
+                   << fwdCopied << L"/5 Win10 forwarders to " << dstDir << L"\n";
         return (copied > 0) ? 0 : 1;
     }
 

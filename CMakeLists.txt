@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 0.1.0 LANGUAGES C CXX)
+project(WinBridge VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -105,6 +105,62 @@ wb_add_shim(wb_dx src/shims/dx/wb_dx.def
     src/shims/dx/wb_dx.c
 )
 target_link_libraries(wb_dx PRIVATE dxgi.lib d3d11.lib ole32.lib uuid.lib wb_loader)
+
+# =============================================================================
+# 2b. Win10-Only Static Import Pure-Forwarder DLLs (bin/win10_shims/)
+# Prevents 0xC0000135 (STATUS_DLL_NOT_FOUND) on Win7/8.1 without shadowing
+# System32 on Windows 10/11 hosts.
+# =============================================================================
+set(WB_WIN10_SHIMS_DIR "${WB_BIN_DIR}/win10_shims")
+function(wb_add_forwarder target_name dll_name target_dll)
+    add_library(${target_name} SHARED src/shims/forwarders/wb_fwd_stub.c)
+    set_target_properties(${target_name} PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "${dll_name}"
+        RUNTIME_OUTPUT_DIRECTORY "${WB_WIN10_SHIMS_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${WB_WIN10_SHIMS_DIR}"
+    )
+    foreach(CFG Debug Release RelWithDebInfo MinSizeRel)
+        string(TOUPPER "${CFG}" CFG_UPPER)
+        set_target_properties(${target_name} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY_${CFG_UPPER} "${WB_WIN10_SHIMS_DIR}"
+            LIBRARY_OUTPUT_DIRECTORY_${CFG_UPPER} "${WB_WIN10_SHIMS_DIR}"
+        )
+    endforeach()
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE /GS-)
+        set(FWD_OPTS /NODEFAULTLIB /ENTRY:WbFwdDllMain /SUBSYSTEM:WINDOWS)
+        foreach(sym IN LISTS ARGN)
+            list(APPEND FWD_OPTS "/EXPORT:${sym}=${target_dll}.${sym}")
+        endforeach()
+        target_link_options(${target_name} PRIVATE ${FWD_OPTS})
+    endif()
+    target_link_libraries(${target_name} PRIVATE ${target_dll})
+endfunction()
+
+wb_add_forwarder(wb_fwd_dxcore    dxcore    wb_dx
+    DXCoreCreateAdapterFactory
+)
+wb_add_forwarder(wb_fwd_d3d12     d3d12     wb_dx
+    D3D12CreateDevice
+    D3D12GetDebugInterface
+    D3D12SerializeRootSignature
+    D3D12SerializeVersionedRootSignature
+    D3D12EnableExperimentalFeatures
+)
+wb_add_forwarder(wb_fwd_webauthn  webauthn  wb_crypto_net
+    WebAuthNGetApiVersionNumber
+    WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable
+    WebAuthNGetErrorName
+)
+wb_add_forwarder(wb_fwd_icu       icu       wb_kernel
+    u_getVersion
+    uloc_getDefault
+    ucnv_getDefaultName
+)
+wb_add_forwarder(wb_fwd_xaudio2_9 xaudio2_9 wb_dx
+    XAudio2Create
+)
 
 # =============================================================================
 # 3. Optional PatchGuard-Safe Companion Kernel Driver (winbridge.sys)

@@ -18,3 +18,4 @@ EXPORTS
     BCryptKeyDerivation              = WbBCryptKeyDerivation
     WbInspectRootCaStore
     WbConfigureTls12Defaults
+    WbSyncRootCaStore

@@ -352,11 +352,23 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             std::wstring d = targetDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) copied++;
         }
-        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 WinBridge files (System32 untouched)... OK", false);
+        std::wstring fwdDstDir = targetDir + L"\\win10_shims";
+        SHCreateDirectoryExW(nullptr, fwdDstDir.c_str(), nullptr);
+        const wchar_t* fwdFiles[] = {
+            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"xaudio2_9.dll"
+        };
+        int fwdCopied = 0;
+        for (const wchar_t* f : fwdFiles) {
+            std::wstring s = srcDir + L"\\win10_shims\\" + f;
+            std::wstring d = fwdDstDir + L"\\" + f;
+            if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
+        }
+        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 core files + " + std::to_wstring(fwdCopied) + L"/5 Win10 forwarders (System32 untouched)... OK", false);
 
         RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
-        WbConfigureTls12Defaults(); /* Applies if elevated; safely ignored if standard user */
-        emit(86, L"[5/6] Registered HKCU profile, Control Panel Uninstaller & Shell Extension... OK", false);
+        int certsSynced = 0, tlsOk = 0;
+        WbSyncRootCaStore(&certsSynced, &tlsOk);
+        emit(86, L"[5/6] Registered HKCU profile, ShellEx, Uninstaller & synced " + std::to_wstring(certsSynced) + L"/3 Root CAs... OK", false);
 
         if (doShortcut) {
             std::wstring mgrExe = targetDir + L"\\WinBridgeMgr.exe";
@@ -589,8 +601,16 @@ static LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR lpCmdLine, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (lpCmdLine && wcsstr(lpCmdLine, L"--silent-install")) {
+        ExecuteRealInstallation(
+            L"{\"optDryRun\":false,\"optShellEx\":true,\"optShortcut\":true,\"installDir\":\"%LOCALAPPDATA%\\\\WinBridge\"}",
+            false
+        );
+        CoUninitialize();
+        return 0;
+    }
     g_SetupHtmlUtf8 = LoadEmbeddedSetupHtml();
 
     WebView2Entry wv2 = ResolveWebView2CreateFn();

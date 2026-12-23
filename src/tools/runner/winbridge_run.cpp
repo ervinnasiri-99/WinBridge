@@ -1,5 +1,5 @@
 /*
- * WinBridge v0.2 — Zero-Install Portable Launcher & VM-less Strict Legacy Runner
+ * WinBridge v0.3 — Zero-Install Portable Launcher, Static-Import Fixup Engine & Strict Runner
  * Author: Ervin (2026) | License: MIT
  *
  * Usage:
@@ -11,8 +11,11 @@
 #include <windows.h>
 #include <iostream>
 #include <fstream>
+#include <sstream>
+#include <iomanip>
 #include <string>
 #include <vector>
+#include <cstring>
 #include "winbridge/wb_common.h"
 #include "winbridge/wb_config.h"
 
@@ -32,42 +35,203 @@ static void PrintUsage() {
         << L"                    [--strict-os=win7|win81] [--patch-subsystem] [--trace] <target.exe> [args...]\n";
 }
 
-/* Optional non-destructive PE Subsystem Version bypass (6.1) for Win7/8.1 without kernel driver */
-static std::wstring CreateSubsystemPatchedCopy(const std::wstring& srcPath) {
+/* Helper: Convert PE RVA to file offset */
+static bool RvaToFileOffset(size_t fileSize, uint32_t rva,
+                            const IMAGE_SECTION_HEADER* secs, uint16_t numSecs, size_t& outOff) {
+    for (uint16_t i = 0; i < numSecs; ++i) {
+        uint32_t vSize = secs[i].Misc.VirtualSize ? secs[i].Misc.VirtualSize : secs[i].SizeOfRawData;
+        if (rva >= secs[i].VirtualAddress && rva < secs[i].VirtualAddress + vSize) {
+            size_t off = (size_t)secs[i].PointerToRawData + (rva - secs[i].VirtualAddress);
+            if (off < fileSize) {
+                outOff = off;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* Helper: Find any existing exported function name in a host DLL whose length <= maxLen */
+static std::string FindShortExistingExport(HMODULE hMod, size_t maxLen) {
+    if (!hMod || maxLen == 0) return "";
+    const auto* base = reinterpret_cast<const uint8_t*>(hMod);
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return "";
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return "";
+    DWORD expRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+    if (!expRva) return "";
+    const auto* exp = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(base + expRva);
+    const auto* names = reinterpret_cast<const DWORD*>(base + exp->AddressOfNames);
+    for (DWORD i = 0; i < exp->NumberOfNames; ++i) {
+        const char* name = reinterpret_cast<const char*>(base + names[i]);
+        size_t len = std::strlen(name);
+        if (len > 0 && len <= maxLen) {
+            return std::string(name);
+        }
+    }
+    return "";
+}
+
+/*
+ * Non-destructive PE preparation for Win7/8.1:
+ *  1) Automatically detects static imports missing on the real host OS (e.g. KERNEL32!SetThreadDescription
+ *     in FFmpeg 9.1 on Windows 8.1) and rewrites ONLY those entries in a temporary shadow copy to a
+ *     safe short export in the same DLL, recording the exact IAT RVA -> original function name in
+ *     outFixups so wb_loader.dll patches the live IAT slot to the WinBridge shim BEFORE main() runs!
+ *  2) Optionally patches MajorSubsystemVersion -> 6.1 if --patch-subsystem is requested.
+ */
+static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, bool patchSubsys,
+                                             bool trace, std::wstring& outFixups, bool& outIsTemp) {
+    outFixups.clear();
+    outIsTemp = false;
+
     std::ifstream ifs(srcPath, std::ios::binary | std::ios::ate);
     if (!ifs) return srcPath;
     auto sz = ifs.tellg();
-    if (sz < 128) return srcPath;
+    if (sz < 256) return srcPath;
     ifs.seekg(0);
     std::vector<uint8_t> buf((size_t)sz);
     if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) return srcPath;
 
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(buf.data());
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return srcPath;
-    size_t optOff = (size_t)dos->e_lfanew + 4 + sizeof(IMAGE_FILE_HEADER);
-    if (optOff + 64 > buf.size()) return srcPath;
+    size_t ntOff = (size_t)dos->e_lfanew;
+    if (ntOff + 4 + sizeof(IMAGE_FILE_HEADER) + 64 > buf.size()) return srcPath;
+    if (*reinterpret_cast<uint32_t*>(buf.data() + ntOff) != IMAGE_NT_SIGNATURE) return srcPath;
 
+    auto* fh = reinterpret_cast<IMAGE_FILE_HEADER*>(buf.data() + ntOff + 4);
+    size_t optOff = ntOff + 4 + sizeof(IMAGE_FILE_HEADER);
     uint16_t magic = *reinterpret_cast<uint16_t*>(buf.data() + optOff);
-    if (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+
+    bool is64 = (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC);
+    bool is32 = (magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC);
+    if (!is64 && !is32) return srcPath;
+
+    /* Match architecture of current winbridge-run.exe before probing GetProcAddress */
+#if defined(_WIN64)
+    bool canProbeHost = is64;
+#else
+    bool canProbeHost = is32;
+#endif
+
+    bool modified = false;
+    uint32_t impRva = 0;
+    if (is64) {
         auto* opt = reinterpret_cast<IMAGE_OPTIONAL_HEADER64*>(buf.data() + optOff);
-        if (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1)) {
+        if (patchSubsys && (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1))) {
             opt->MajorOperatingSystemVersion = 6; opt->MinorOperatingSystemVersion = 1;
             opt->MajorSubsystemVersion = 6;       opt->MinorSubsystemVersion = 1;
+            modified = true;
         }
-    } else if (magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC) {
+        if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT) {
+            impRva = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+        }
+    } else {
         auto* opt = reinterpret_cast<IMAGE_OPTIONAL_HEADER32*>(buf.data() + optOff);
-        if (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1)) {
+        if (patchSubsys && (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1))) {
             opt->MajorOperatingSystemVersion = 6; opt->MinorOperatingSystemVersion = 1;
             opt->MajorSubsystemVersion = 6;       opt->MinorSubsystemVersion = 1;
+            modified = true;
+        }
+        if (opt->NumberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT) {
+            impRva = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
         }
     }
 
-    wchar_t tmpDir[MAX_PATH] = {};
-    GetTempPathW(MAX_PATH, tmpDir);
-    std::wstring dst = std::wstring(tmpDir) + L"wb_subsys_" + std::to_wstring(GetCurrentProcessId()) + L".exe";
+    auto* secs = reinterpret_cast<IMAGE_SECTION_HEADER*>(buf.data() + optOff + fh->SizeOfOptionalHeader);
+    std::wostringstream fixupStream;
+
+    if (canProbeHost && impRva != 0) {
+        size_t impOff = 0;
+        if (RvaToFileOffset(buf.size(), impRva, secs, fh->NumberOfSections, impOff)) {
+            for (size_t dIdx = 0; impOff + (dIdx + 1) * sizeof(IMAGE_IMPORT_DESCRIPTOR) <= buf.size(); ++dIdx) {
+                auto* desc = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(buf.data() + impOff + dIdx * sizeof(IMAGE_IMPORT_DESCRIPTOR));
+                if (desc->Name == 0 && desc->FirstThunk == 0) break;
+
+                size_t dllNameOff = 0;
+                if (!RvaToFileOffset(buf.size(), desc->Name, secs, fh->NumberOfSections, dllNameOff)) continue;
+                const char* dllNameA = reinterpret_cast<const char*>(buf.data() + dllNameOff);
+
+                /* Skip API sets and UCRT (handled by DLL search path / Win10 forwarders) */
+                if (_strnicmp(dllNameA, "api-ms-", 7) == 0 || _strnicmp(dllNameA, "ext-ms-", 7) == 0) continue;
+
+                HMODULE hHostDll = LoadLibraryExA(dllNameA, nullptr, DONT_RESOLVE_DLL_REFERENCES);
+                if (!hHostDll) continue;
+
+                uint32_t oftRva = desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk;
+                size_t oftOff = 0;
+                if (!RvaToFileOffset(buf.size(), oftRva, secs, fh->NumberOfSections, oftOff)) {
+                    FreeLibrary(hHostDll);
+                    continue;
+                }
+
+                size_t ptrSize = is64 ? 8 : 4;
+                for (size_t tIdx = 0; oftOff + (tIdx + 1) * ptrSize <= buf.size(); ++tIdx) {
+                    uint64_t thunkVal = is64
+                        ? *reinterpret_cast<uint64_t*>(buf.data() + oftOff + tIdx * 8)
+                        : *reinterpret_cast<uint32_t*>(buf.data() + oftOff + tIdx * 4);
+                    if (thunkVal == 0) break;
+                    bool byOrd = is64 ? ((thunkVal & 0x8000000000000000ULL) != 0) : ((thunkVal & 0x80000000ULL) != 0);
+                    if (byOrd) continue;
+
+                    size_t ibnOff = 0;
+                    if (!RvaToFileOffset(buf.size(), (uint32_t)thunkVal, secs, fh->NumberOfSections, ibnOff)) continue;
+                    if (ibnOff + 3 >= buf.size()) continue;
+
+                    char* funcName = reinterpret_cast<char*>(buf.data() + ibnOff + 2);
+                    size_t funcLen = std::strlen(funcName);
+                    if (funcLen == 0) continue;
+
+                    /* Check if host OS natively exports this function */
+                    if (GetProcAddress(hHostDll, funcName) == nullptr) {
+                        std::string savedName(funcName);
+                        std::string dummy = FindShortExistingExport(hHostDll, funcLen);
+                        if (!dummy.empty()) {
+                            /* Overwrite name in shadow copy with short existing export (zero RVA shift!) */
+                            std::memset(funcName, 0, funcLen);
+                            std::memcpy(funcName, dummy.c_str(), dummy.size());
+                            uint32_t iatSlotRva = desc->FirstThunk + (uint32_t)(tIdx * ptrSize);
+                            fixupStream << std::hex << iatSlotRva << L"=";
+                            for (char c : savedName) fixupStream << (wchar_t)(unsigned char)c;
+                            fixupStream << L";";
+                            modified = true;
+                            if (trace) {
+                                std::wcout << L"[WinBridge] Static import fixup: "
+                                           << std::wstring(dllNameA, dllNameA + std::strlen(dllNameA))
+                                           << L"!" << std::wstring(savedName.begin(), savedName.end())
+                                           << L" (IAT RVA 0x" << std::hex << iatSlotRva << std::dec << L")\n";
+                            }
+                        }
+                    }
+                }
+                FreeLibrary(hHostDll);
+            }
+        }
+    }
+
+    if (!modified) return srcPath;
+
+    outFixups = fixupStream.str();
+
+    /* Prefer same directory as target EXE so sibling DLLs (e.g. ucrtbase.dll) resolve naturally */
+    std::wstring dst;
+    size_t slash = srcPath.find_last_of(L"\\/");
+    std::wstring baseDir  = (slash == std::wstring::npos) ? L"." : srcPath.substr(0, slash);
+    std::wstring fileName = (slash == std::wstring::npos) ? srcPath : srcPath.substr(slash + 1);
+    dst = baseDir + L"\\_wb_tmp_" + std::to_wstring(GetCurrentProcessId()) + L"_" + fileName;
+
     std::ofstream ofs(dst, std::ios::binary);
-    if (!ofs) return srcPath;
+    if (!ofs) {
+        wchar_t tmpDir[MAX_PATH] = {};
+        GetTempPathW(MAX_PATH, tmpDir);
+        dst = std::wstring(tmpDir) + L"_wb_tmp_" + std::to_wstring(GetCurrentProcessId()) + L"_" + fileName;
+        ofs.open(dst, std::ios::binary);
+        if (!ofs) return srcPath;
+    }
     ofs.write(reinterpret_cast<const char*>(buf.data()), (std::streamsize)buf.size());
+    ofs.close();
+    outIsTemp = true;
     return dst;
 }
 
@@ -95,7 +259,9 @@ int wmain(int argc, wchar_t** argv) {
     if (targetIdx < 0) { PrintUsage(); return 1; }
 
     std::wstring targetExe = argv[targetIdx];
-    std::wstring launchExe = patchSubsys ? CreateSubsystemPatchedCopy(targetExe) : targetExe;
+    std::wstring staticFixups;
+    bool isTempExe = false;
+    std::wstring launchExe = PrepareExecutableForHost(targetExe, patchSubsys, trace, staticFixups, isTempExe);
 
     std::wstring cmdLine = L"\"" + launchExe + L"\"";
     for (int i = targetIdx + 1; i < argc; ++i) {
@@ -107,13 +273,14 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring ownDir = GetOwnDirectory();
     SetEnvironmentVariableW(WB_ENV_TARGET_OS_W, targetOs.c_str());
     SetEnvironmentVariableW(WB_ENV_BIN_DIR_W, ownDir.c_str());
-    if (!simulateOs.empty()) SetEnvironmentVariableW(WB_ENV_SIMULATE_HOST_W, simulateOs.c_str());
-    if (!strictOs.empty())   SetEnvironmentVariableW(WB_ENV_STRICT_LEGACY_W, strictOs.c_str());
-    if (trace)               SetEnvironmentVariableW(WB_ENV_TRACE_W, L"1");
+    if (!simulateOs.empty())    SetEnvironmentVariableW(WB_ENV_SIMULATE_HOST_W, simulateOs.c_str());
+    if (!strictOs.empty())      SetEnvironmentVariableW(WB_ENV_STRICT_LEGACY_W, strictOs.c_str());
+    if (trace)                  SetEnvironmentVariableW(WB_ENV_TRACE_W, L"1");
+    if (!staticFixups.empty())  SetEnvironmentVariableW(L"WB_STATIC_FIXUPS", staticFixups.c_str());
 
     wchar_t curPath[32768] = {};
     GetEnvironmentVariableW(L"PATH", curPath, 32768);
-    std::wstring newPath = ownDir + L";" + curPath;
+    std::wstring newPath = ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
     SetEnvironmentVariableW(L"PATH", newPath.c_str());
 
     std::wstring loaderPath = ownDir + L"\\wb_loader.dll";
@@ -139,6 +306,7 @@ int wmain(int argc, wchar_t** argv) {
     if (!CreateProcessW(launchExe.c_str(), mutableCmd.data(), nullptr, nullptr, TRUE,
                         CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
         std::wcerr << L"[WinBridge] CreateProcessW failed (error " << GetLastError() << L")\n";
+        if (isTempExe) DeleteFileW(launchExe.c_str());
         return 3;
     }
 
@@ -169,7 +337,7 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 
-    if (patchSubsys && launchExe != targetExe) {
+    if (isTempExe && launchExe != targetExe) {
         DeleteFileW(launchExe.c_str());
     }
     if (trace) {

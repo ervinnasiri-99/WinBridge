@@ -526,8 +526,90 @@ WB_LOADER_API void __stdcall WbGetStrictStats(WB_STRICT_STATS* outStats) {
     WbMemCopy(outStats, &g_Stats, sizeof(WB_STRICT_STATS));
 }
 
+static int WbWritePointerSafe(void** slot, void* value) {
+    HMODULE hNtdll = WbFindLoadedModuleW(L"ntdll.dll");
+    PFN_NtProtectVirtualMemory pNtProtect =
+        hNtdll ? (PFN_NtProtectVirtualMemory)WbGetModuleExportA(hNtdll, "NtProtectVirtualMemory") : NULL;
+    if (!pNtProtect || !slot) return 0;
+    PVOID pageAddr = (PVOID)slot;
+    SIZE_T pageSize = sizeof(void*);
+    ULONG oldProt = 0;
+    if (NT_SUCCESS(pNtProtect((HANDLE)(LONG_PTR)-1, &pageAddr, &pageSize, PAGE_READWRITE, &oldProt))) {
+        *slot = value;
+        pNtProtect((HANDLE)(LONG_PTR)-1, &pageAddr, &pageSize, oldProt, &oldProt);
+        return 1;
+    }
+    return 0;
+}
+
+/* Apply non-destructive static-import IAT fixups from WB_STATIC_FIXUPS env var.
+ * Format: "<hex_rva>=<func_name>;<hex_rva>=<func_name>;"
+ * Allows Win10/11 EXEs with static imports missing on Win7/8.1 (e.g. KERNEL32!SetThreadDescription
+ * in FFmpeg 9.1) to bypass 0xC0000139 and resolve directly to WinBridge shims before main(). */
+static void WbApplyStaticImportFixups(void) {
+    static wchar_t fixups[4096];
+    if (!WbGetEnvVarW(L"WB_STATIC_FIXUPS", fixups, 4096) || fixups[0] == L'\0') {
+        return;
+    }
+
+    WB_PEB* peb = WbGetPeb();
+    if (!peb || !peb->Ldr) return;
+    LIST_ENTRY* first = peb->Ldr->InLoadOrderModuleList.Flink;
+    if (!first || first == &peb->Ldr->InLoadOrderModuleList) return;
+    WB_LDR_DATA_TABLE_ENTRY* mainEntry = CONTAINING_RECORD(first, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
+    BYTE* exeBase = (BYTE*)mainEntry->DllBase;
+    if (!exeBase) return;
+
+    uint32_t applied = 0;
+    const wchar_t* p = fixups;
+    while (*p != L'\0') {
+        /* Parse hex RVA */
+        ULONG_PTR rva = 0;
+        while (*p != L'\0' && *p != L'=' && *p != L';') {
+            wchar_t c = *p++;
+            rva <<= 4;
+            if (c >= L'0' && c <= L'9')      rva |= (ULONG_PTR)(c - L'0');
+            else if (c >= L'a' && c <= L'f') rva |= (ULONG_PTR)(c - L'a' + 10);
+            else if (c >= L'A' && c <= L'F') rva |= (ULONG_PTR)(c - L'A' + 10);
+        }
+        if (*p != L'=') {
+            while (*p != L'\0' && *p != L';') ++p;
+            if (*p == L';') ++p;
+            continue;
+        }
+        ++p; /* skip '=' */
+
+        /* Parse ASCII function name */
+        char funcName[128];
+        size_t len = 0;
+        while (*p != L'\0' && *p != L';' && len + 1 < sizeof(funcName)) {
+            funcName[len++] = (char)(*p++ & 0x7F);
+        }
+        funcName[len] = '\0';
+        while (*p != L'\0' && *p != L';') ++p;
+        if (*p == L';') ++p;
+
+        if (rva != 0 && len > 0) {
+            uint32_t redir = 0;
+            void* shimFn = WbResolveShimProcA(funcName, &redir);
+            if (shimFn) {
+                void** iatSlot = (void**)(exeBase + rva);
+                if (WbWritePointerSafe(iatSlot, shimFn)) {
+                    applied++;
+                    g_Stats.proc_redirects++;
+                }
+            }
+        }
+    }
+
+    if (applied > 0) {
+        WbLogEvent(WB_LOG_INFO, "static-fixup", "Applied static IAT shim fixups for legacy Win7/8.1 loader");
+    }
+}
+
 void WbInstallRuntimeHooks(void) {
     g_Stats.strict_os_mode = g_WbStrictLegacyOs;
+    WbApplyStaticImportFixups();
     if (g_WbStrictLegacyOs != 0 || (g_WbActiveDeltaMask != WB_DELTA_NONE && !(g_WbActiveDeltaMask & WB_DELTA_SIMULATED))) {
         uint32_t patched = WbHookCurrentProcess();
         if (patched > 0) {

@@ -22,6 +22,7 @@ typedef struct WB_CERT_AUDIT {
 
 int __cdecl WbInspectRootCaStore(WB_CERT_AUDIT* outAudit);
 int __cdecl WbConfigureTls12Defaults(void);
+int __cdecl WbSyncRootCaStore(int* outInstalledCount, int* outTlsConfigured);
 
 #ifdef __cplusplus
 }
