@@ -13,6 +13,10 @@ EXPORTS
     EnableNonClientDpiScaling           = WbEnableNonClientDpiScaling
     SetProcessDpiAwareness              = WbSetProcessDpiAwareness
     GetDpiForMonitor                    = WbGetDpiForMonitor
+    SetThreadDpiAwarenessContext        = WbSetThreadDpiAwarenessContext
+    GetDpiFromDpiAwarenessContext       = WbGetDpiFromDpiAwarenessContext
+    GetScaleFactorForMonitor            = WbGetScaleFactorForMonitor
+    SetWindowFeedbackSetting            = WbSetWindowFeedbackSetting
     EnableMouseInPointer                = WbEnableMouseInPointer
     IsMouseInPointerEnabled             = WbIsMouseInPointerEnabled
     GetPointerType                      = WbGetPointerType

@@ -12,3 +12,6 @@ EXPORTS
     ApiSetQueryApiSetPresence      = WbApiSetQueryApiSetPresence
     ApiSetQueryApiSetPresenceEx    = WbApiSetQueryApiSetPresenceEx
     RtlGetVersion                  = WbRtlGetVersion
+    NtTestAlert                    = WbNtTestAlert
+    RtlIsProcessorFeaturePresent   = WbRtlIsProcessorFeaturePresent
+    NtCreateSectionEx              = WbNtCreateSectionEx

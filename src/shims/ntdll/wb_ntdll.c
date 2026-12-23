@@ -386,6 +386,41 @@ LONG WINAPI WbRtlGetVersion(void* lpVersionInformation) {
     return WbSpoofRtlGetVersion(lpVersionInformation, _ReturnAddress());
 }
 
+/* v0.3: Cygwin/MSYS2 pending-APC flush & modern section/processor helpers */
+LONG WINAPI WbNtTestAlert(void) {
+    SleepEx(0, TRUE);
+    return STATUS_SUCCESS;
+}
+
+BOOLEAN WINAPI WbRtlIsProcessorFeaturePresent(ULONG ProcessorFeature) {
+    return IsProcessorFeaturePresent(ProcessorFeature) ? TRUE : FALSE;
+}
+
+LONG WINAPI WbNtCreateSectionEx(
+    PHANDLE SectionHandle,
+    ACCESS_MASK DesiredAccess,
+    PVOID ObjectAttributes,
+    PLARGE_INTEGER MaximumSize,
+    ULONG SectionPageProtection,
+    ULONG AllocationAttributes,
+    HANDLE FileHandle,
+    PVOID ExtendedParameters,
+    ULONG ExtendedParameterCount
+) {
+    (void)ObjectAttributes; (void)ExtendedParameters; (void)ExtendedParameterCount;
+    if (!SectionHandle) return STATUS_INVALID_PARAMETER;
+    DWORD hi = MaximumSize ? (DWORD)MaximumSize->HighPart : 0;
+    DWORD lo = MaximumSize ? (DWORD)MaximumSize->LowPart  : 0;
+    HANDLE h = CreateFileMappingW(
+        FileHandle ? FileHandle : INVALID_HANDLE_VALUE,
+        NULL, SectionPageProtection | (AllocationAttributes & 0xFF000000u), hi, lo, NULL
+    );
+    (void)DesiredAccess;
+    if (!h) return STATUS_NO_MEMORY;
+    *SectionHandle = h;
+    return STATUS_SUCCESS;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

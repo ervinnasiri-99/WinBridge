@@ -14,5 +14,7 @@ EXPORTS
     WebAuthNGetApiVersionNumber      = WbWebAuthNGetApiVersionNumber
     WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable = WbWebAuthNIsUserVerifyingPlatformAuthenticatorAvailable
     WebAuthNGetErrorName             = WbWebAuthNGetErrorName
+    WbTranslateSchannelCreds
+    BCryptKeyDerivation              = WbBCryptKeyDerivation
     WbInspectRootCaStore
     WbConfigureTls12Defaults

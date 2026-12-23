@@ -366,7 +366,44 @@ static int WbIsSupportedDesktopWinRtClass(const wchar_t* name) {
            _wcsicmp(name, L"Windows.Globalization.GeographicRegion") == 0 ||
            _wcsicmp(name, L"Windows.System.Profile.AnalyticsInfo") == 0 ||
            _wcsicmp(name, L"Windows.Storage.UserDataPaths") == 0 ||
+           _wcsicmp(name, L"Windows.ApplicationModel.DataTransfer.Clipboard") == 0 ||
+           _wcsicmp(name, L"Windows.UI.Notifications.ToastNotificationManager") == 0 ||
+           _wcsicmp(name, L"Windows.Security.Credentials.UI.UserConsentVerifier") == 0 ||
+           _wcsicmp(name, L"Windows.Media.SystemMediaTransportControls") == 0 ||
+           _wcsicmp(name, L"Windows.Devices.Input.TouchCapabilities") == 0 ||
+           _wcsicmp(name, L"Windows.UI.Core.CoreWindow") == 0 ||
            _wcsnicmp(name, L"Windows.Foundation.", 19) == 0;
+}
+
+/* v0.4: C++/WinRT & Chromium HSTRING_BUFFER preallocation + RoGetAgileReference */
+HRESULT WINAPI WbWindowsPreallocateStringBuffer(UINT32 length, WCHAR** charBuffer, PVOID* bufferHandle) {
+    if (!charBuffer || !bufferHandle) return E_INVALIDARG;
+    size_t allocSize = sizeof(WB_HSTRING_INTERNAL) + ((size_t)length + 1) * sizeof(wchar_t);
+    WB_HSTRING_INTERNAL* hs = (WB_HSTRING_INTERNAL*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, allocSize);
+    if (!hs) return E_OUTOFMEMORY;
+    wchar_t* buf = (wchar_t*)(hs + 1);
+    hs->length = length; hs->magic = WB_HSTRING_MAGIC; hs->refCount = 1; hs->buffer = buf;
+    *charBuffer   = buf;
+    *bufferHandle = hs;
+    return S_OK;
+}
+
+HRESULT WINAPI WbWindowsPromoteStringBuffer(PVOID bufferHandle, WB_HSTRING* string) {
+    if (!bufferHandle || !string) return E_INVALIDARG;
+    *string = (WB_HSTRING)bufferHandle;
+    return S_OK;
+}
+
+HRESULT WINAPI WbWindowsDeleteStringBuffer(PVOID bufferHandle) {
+    return WbWindowsDeleteString((WB_HSTRING)bufferHandle);
+}
+
+HRESULT WINAPI WbRoGetAgileReference(int options, REFIID riid, IUnknown* pUnk, IUnknown** ppAgileReference) {
+    (void)options; (void)riid;
+    if (!pUnk || !ppAgileReference) return E_INVALIDARG;
+    IUnknown_AddRef(pUnk);
+    *ppAgileReference = pUnk;
+    return S_OK;
 }
 
 HRESULT WINAPI WbRoGetActivationFactory(WB_HSTRING activatableClassId, REFIID iid, void** factory) {

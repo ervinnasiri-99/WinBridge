@@ -19,3 +19,7 @@ EXPORTS
     RoOriginateErrorW              = WbRoOriginateErrorW
     CoIncrementMTAUsage            = WbCoIncrementMTAUsage
     CoDecrementMTAUsage            = WbCoDecrementMTAUsage
+    WindowsPreallocateStringBuffer = WbWindowsPreallocateStringBuffer
+    WindowsPromoteStringBuffer     = WbWindowsPromoteStringBuffer
+    WindowsDeleteStringBuffer      = WbWindowsDeleteStringBuffer
+    RoGetAgileReference            = WbRoGetAgileReference

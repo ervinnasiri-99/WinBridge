@@ -127,6 +127,23 @@ WB_LOADER_API void     __stdcall WbClearLogRing(void);
 /* Kernel driver presence check */
 WB_LOADER_API int      __stdcall WbIsKernelDriverAvailable(void);
 
+/* v0.2 Live Runtime Hook & VM-less Strict Legacy Mode (--strict-os=win7|win81) */
+typedef struct WB_STRICT_STATS {
+    uint32_t strict_os_mode;      /* 0=off, 61=Strict Win7, 63=Strict Win8.1 */
+    uint32_t iat_modules_hooked;
+    uint32_t iat_thunks_patched;
+    uint32_t dll_redirects;
+    uint32_t proc_redirects;
+    uint32_t proc_strict_missing;
+    uint32_t child_propagations;
+} WB_STRICT_STATS;
+
+WB_LOADER_API void     __stdcall WbSetStrictLegacyMode(uint32_t strictHostOs);
+WB_LOADER_API uint32_t __stdcall WbGetStrictLegacyMode(void);
+WB_LOADER_API void*    __stdcall WbResolveShimProcA(const char* procName, uint32_t* outWasRedirected);
+WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void);
+WB_LOADER_API void     __stdcall WbGetStrictStats(WB_STRICT_STATS* outStats);
+
 #ifdef __cplusplus
 }
 #endif

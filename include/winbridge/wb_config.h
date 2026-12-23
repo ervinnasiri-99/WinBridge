@@ -15,6 +15,8 @@ extern "C" {
 #define WB_REG_IFEO_KEY_W         L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options"
 #define WB_ENV_TARGET_OS_W        L"WINBRIDGE_TARGET_OS"
 #define WB_ENV_SIMULATE_HOST_W    L"WB_SIMULATE_HOST_OS"
+#define WB_ENV_STRICT_LEGACY_W    L"WB_STRICT_LEGACY_OS"
+#define WB_ENV_BIN_DIR_W          L"WINBRIDGE_BIN_DIR"
 #define WB_ENV_FLAGS_W            L"WINBRIDGE_FLAGS"
 #define WB_ENV_TRACE_W            L"WINBRIDGE_TRACE"
 

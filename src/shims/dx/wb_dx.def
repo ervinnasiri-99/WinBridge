@@ -9,5 +9,7 @@ EXPORTS
     D3D12CreateDevice                    = WbD3D12CreateDevice
     D3D12GetDebugInterface               = WbD3D12GetDebugInterface
     D3D12SerializeRootSignature          = WbD3D12SerializeRootSignature
+    D3D12SerializeVersionedRootSignature = WbD3D12SerializeVersionedRootSignature
+    D3D12EnableExperimentalFeatures      = WbD3D12EnableExperimentalFeatures
     MFCreateDXGIDeviceManager            = WbMFCreateDXGIDeviceManager
     XAudio2Create                        = WbXAudio2Create

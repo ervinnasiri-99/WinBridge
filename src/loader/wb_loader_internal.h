@@ -123,8 +123,12 @@ extern volatile uint32_t  g_WbActiveDeltaMask;
 extern volatile uint32_t  g_WbTargetSpoofOs;
 extern volatile uint32_t  g_WbActiveFlags;
 extern volatile int       g_WbDriverAvailable;
+extern volatile uint32_t  g_WbStrictLegacyOs;
+extern wchar_t            g_WbBinDir[260];
 
 /* Internal init hooks */
 void WbLogInit(void);
 void WbInstallRuntimeHooks(void);
 int  WbHookPatchIat(HMODULE targetModule, const char* importDll, const char* funcName, void* replacement, void** outOriginal);
+HMODULE WbFindLoadedModuleW(const wchar_t* baseName);
+PVOID   WbGetModuleExportA(HMODULE hMod, const char* procName);

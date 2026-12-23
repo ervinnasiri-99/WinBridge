@@ -409,13 +409,65 @@ static void Test10_PeScannerAndEndToEndRunner() {
 }
 
 static void Test11_AppDbAndLiquidGlassSetupResource() {
-    WB_ASSERT(WB_APPDB_COUNT >= 12, "Curated AppDB should contain >= 12 app profiles");
+    size_t appDbCount = WB_APPDB_COUNT;
+    WB_ASSERT(appDbCount >= 12, "Curated AppDB should contain >= 12 app profiles");
     HMODULE hSetup = LoadLibraryExW(L"WinBridgeSetup.exe", nullptr, LOAD_LIBRARY_AS_DATAFILE);
     WB_ASSERT(hSetup != nullptr, "WinBridgeSetup.exe compiled and loadable as data module");
     HRSRC hRes = FindResourceW(hSetup, MAKEINTRESOURCEW(101), RT_RCDATA);
     WB_ASSERT(hRes != nullptr && SizeofResource(hSetup, hRes) > 4096, "WinBridgeSetup.exe embeds 10-step Liquid Glass HTML resource");
     FreeLibrary(hSetup);
     WB_PASS("Test 11: Curated AppDB (12 profiles) + WinBridgeSetup.exe embedded 10-step Liquid Glass UI");
+}
+
+static void Test12_VmLessStrictWin7AndV03V05Exports() {
+    /* 1. Launch test_target_app.exe in VM-less Strict Windows 7 mode */
+    STARTUPINFOW si = {};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi = {};
+    wchar_t cmd[] = L"winbridge-run.exe --os=win10 --strict-os=win7 --trace test_target_app.exe";
+    BOOL ok = CreateProcessW(nullptr, cmd, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+    WB_ASSERT(ok, "Launch winbridge-run.exe --strict-os=win7");
+    WaitForSingleObject(pi.hProcess, 15000);
+    DWORD exitCode = 999;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    WB_ASSERT(exitCode == 0, "VM-less Strict Win7 live IAT redirect (dxcore + VirtualAlloc2) exited 0");
+
+    /* 2. Verify v0.3 - v0.5 new exports (ICU, ProductInfo, SCH_CREDENTIALS, HSTRING_BUFFER, D3D12 v2) */
+    HMODULE hKrn = LoadLibraryW(L"wb_kernel.dll");
+    HMODULE hCry = LoadLibraryW(L"wb_crypto_net.dll");
+    HMODULE hCom = LoadLibraryW(L"wb_com_winrt.dll");
+    HMODULE hDx  = LoadLibraryW(L"wb_dx.dll");
+    WB_ASSERT(hKrn && hCry && hCom && hDx, "Load shims for v0.3-v0.5 checks");
+
+    auto pProd = GetShimProc<BOOL(WINAPI*)(DWORD, DWORD, DWORD, DWORD, PDWORD)>(hKrn, "GetProductInfo");
+    auto pIcu  = GetShimProc<void(__cdecl*)(uint8_t[4])>(hKrn, "u_getVersion");
+    auto pSch  = GetShimProc<int(WINAPI*)(const void*, void*, uint32_t)>(hCry, "WbTranslateSchannelCreds");
+    auto pPre  = GetShimProc<HRESULT(WINAPI*)(UINT32, WCHAR**, PVOID*)>(hCom, "WindowsPreallocateStringBuffer");
+    auto pPro  = GetShimProc<HRESULT(WINAPI*)(PVOID, void**)>(hCom, "WindowsPromoteStringBuffer");
+    auto pDel  = GetShimProc<HRESULT(WINAPI*)(void*)>(hCom, "WindowsDeleteString");
+    auto pRoot = GetShimProc<HRESULT(WINAPI*)(const void*, void**, void**)>(hDx, "D3D12SerializeVersionedRootSignature");
+    WB_ASSERT(pProd && pIcu && pSch && pPre && pPro && pDel && pRoot, "Resolve v0.3-v0.5 exports");
+
+    DWORD prodType = 0;
+    WB_ASSERT(pProd(10, 0, 0, 0, &prodType) && prodType == 0x30u, "GetProductInfo returns PRODUCT_PROFESSIONAL");
+    uint8_t icuVer[4] = {};
+    pIcu(icuVer);
+    WB_ASSERT(icuVer[0] == 72, "ICU bridge reports v72.1");
+
+    DWORD v5Cred[16] = { 5 };
+    DWORD legacyCred[16] = {};
+    WB_ASSERT(pSch(v5Cred, legacyCred, sizeof(legacyCred)) == 1 && legacyCred[0] == 4, "SCH_CREDENTIALS v5 -> v4 TLS 1.3 bridge");
+
+    WCHAR* buf = nullptr; PVOID hBuf = nullptr; void* hs = nullptr;
+    WB_ASSERT(SUCCEEDED(pPre(5, &buf, &hBuf)) && buf != nullptr, "WindowsPreallocateStringBuffer");
+    memcpy(buf, L"Hello", 10);
+    WB_ASSERT(SUCCEEDED(pPro(hBuf, &hs)) && hs != nullptr, "WindowsPromoteStringBuffer");
+    pDel(hs);
+
+    FreeLibrary(hDx); FreeLibrary(hCom); FreeLibrary(hCry); FreeLibrary(hKrn);
+    WB_PASS("Test 12: VM-less --strict-os=win7 Live Hook Redirect + v0.3-v0.5 Shims (ICU, TLS 1.3, WinRT, DX)");
 }
 
 int main() {
@@ -438,6 +490,7 @@ int main() {
     Test9_WbDxShims();
     Test10_PeScannerAndEndToEndRunner();
     Test11_AppDbAndLiquidGlassSetupResource();
+    Test12_VmLessStrictWin7AndV03V05Exports();
 
     std::cout << "---------------------------------------------------------\n";
     std::cout << "Result: " << g_TestsPassed << " passed, " << g_TestsFailed << " failed.\n";

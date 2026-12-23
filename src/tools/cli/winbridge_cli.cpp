@@ -25,7 +25,8 @@ static void PrintHelp() {
         << L"  disable <file.exe>                   Remove per-app WinBridge profile\n"
         << L"  list                                 List configured WinBridge app profiles\n"
         << L"  certs status                         Audit 2026 Root CA certificates & Schannel TLS\n"
-        << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n";
+        << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n"
+        << L"  service-redirect <dir>               Deploy local WinBridge shims for Windows Services / Launchers\n";
 }
 
 static int CmdDoctor() {
@@ -171,6 +172,26 @@ int wmain(int argc, wchar_t** argv) {
         return 0;
     } else if (cmd == L"driver") {
         return CmdDriverStatus();
+    } else if (cmd == L"service-redirect" && argc >= 3) {
+        std::wstring dstDir = argv[2];
+        wchar_t selfPath[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+        std::wstring srcDir(selfPath);
+        size_t sl = srcDir.find_last_of(L"\\/");
+        srcDir = (sl == std::wstring::npos) ? L"." : srcDir.substr(0, sl);
+
+        const wchar_t* shims[] = {
+            L"wb_loader.dll", L"wb_ntdll.dll", L"wb_kernel.dll",
+            L"wb_user.dll", L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll"
+        };
+        int copied = 0;
+        for (const wchar_t* f : shims) {
+            std::wstring s = srcDir + L"\\" + f;
+            std::wstring d = dstDir + L"\\" + f;
+            if (CopyFileW(s.c_str(), d.c_str(), FALSE)) copied++;
+        }
+        std::wcout << L"Service Redirect deployed " << copied << L"/7 WinBridge shims to " << dstDir << L"\n";
+        return (copied > 0) ? 0 : 1;
     }
 
     PrintHelp();

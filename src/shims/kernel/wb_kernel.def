@@ -24,3 +24,17 @@ EXPORTS
     CopyFile2                      = WbCopyFile2
     PathCchCombineEx               = WbPathCchCombineEx
     GetSystemCpuSetInformation     = WbGetSystemCpuSetInformation
+    DiscardVirtualMemory           = WbDiscardVirtualMemory
+    OfferVirtualMemory             = WbOfferVirtualMemory
+    ReclaimVirtualMemory           = WbReclaimVirtualMemory
+    SetProcessInformation          = WbSetProcessInformation
+    GetProcessInformation          = WbGetProcessInformation
+    SetThreadInformation           = WbSetThreadInformation
+    GetThreadInformation           = WbGetThreadInformation
+    GetProductInfo                 = WbGetProductInfo
+    SetDefaultDllDirectories       = WbSetDefaultDllDirectories
+    AddDllDirectory                = WbAddDllDirectory
+    RemoveDllDirectory             = WbRemoveDllDirectory
+    u_getVersion                   = WbIcuGetVersion
+    uloc_getDefault                = WbIcuGetDefaultLocale
+    ucnv_getDefaultName            = WbIcuGetDefaultConverter

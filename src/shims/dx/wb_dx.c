@@ -297,9 +297,24 @@ HRESULT WINAPI WbDCompositionCreateDevice3(IUnknown* renderingDevice, REFIID iid
 }
 
 /* ============================================================================
- * 4. DXGI 1.4-1.6 & D3D12 Backend Router (WDDM2Win7 / vkd3d / D3D12On7 / Clean Fallback)
+ * 4. DXGI 1.4-1.6, BYOD Win8.1 DXGI & D3D12 Backend Router (v0.5)
  * ============================================================================ */
+static HMODULE WbTryLoadByodWin81Dxgi(void) {
+    HMODULE h = LoadLibraryW(L"byod\\win81\\dxgi.dll");
+    if (!h) h = LoadLibraryW(L"dxgi_win81.dll");
+    return h;
+}
+
 HRESULT WINAPI WbCreateDXGIFactory2(UINT Flags, REFIID riid, void** ppFactory) {
+    HMODULE byod = WbTryLoadByodWin81Dxgi();
+    if (byod) {
+        typedef HRESULT (WINAPI *PFN_CreateDXGIFactory2)(UINT, REFIID, void**);
+        PFN_CreateDXGIFactory2 fn = (PFN_CreateDXGIFactory2)GetProcAddress(byod, "CreateDXGIFactory2");
+        if (fn) {
+            WbLogEvent(WB_LOG_INFO, "wb_dx", "CreateDXGIFactory2 routed via BYOD Win8.1 dxgi.dll");
+            return fn(Flags, riid, ppFactory);
+        }
+    }
     (void)Flags;
     return CreateDXGIFactory1(riid, ppFactory);
 }
@@ -315,6 +330,18 @@ static HMODULE WbTryLoadD3D12Backend(void) {
         if (h) return h;
     }
     return NULL;
+}
+
+HRESULT WINAPI WbD3D12SerializeVersionedRootSignature(const void* pRootSignature, void** ppBlob, void** ppErrorBlob) {
+    (void)pRootSignature;
+    if (ppBlob) *ppBlob = NULL;
+    if (ppErrorBlob) *ppErrorBlob = NULL;
+    return DXGI_ERROR_UNSUPPORTED;
+}
+
+HRESULT WINAPI WbD3D12EnableExperimentalFeatures(UINT NumFeatures, const IID* pIIDs, void* pConfigurationStructs, UINT* pConfigurationStructSizes) {
+    (void)NumFeatures; (void)pIIDs; (void)pConfigurationStructs; (void)pConfigurationStructSizes;
+    return DXGI_ERROR_UNSUPPORTED;
 }
 
 HRESULT WINAPI WbD3D12CreateDevice(IUnknown* pAdapter, UINT MinimumFeatureLevel, REFIID riid, void** ppDevice) {

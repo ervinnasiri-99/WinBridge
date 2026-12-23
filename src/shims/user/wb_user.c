@@ -104,6 +104,29 @@ HRESULT WINAPI WbGetDpiForMonitor(HMONITOR hmonitor, int dpiType, UINT* dpiX, UI
     return S_OK;
 }
 
+/* v0.4 Chromium / Electron / Qt6 DPI & Feedback Extensions */
+HANDLE WINAPI WbSetThreadDpiAwarenessContext(HANDLE dpiContext) {
+    HANDLE prev = (HANDLE)g_ProcessDpiCtx;
+    g_ProcessDpiCtx = (LONG_PTR)dpiContext;
+    return prev;
+}
+
+UINT WINAPI WbGetDpiFromDpiAwarenessContext(HANDLE value) {
+    return (WbGetAwarenessFromDpiAwarenessContext(value) == 0) ? 96u : WbQueryHostSystemDpi();
+}
+
+HRESULT WINAPI WbGetScaleFactorForMonitor(HMONITOR hMon, int* pScale) {
+    (void)hMon;
+    if (!pScale) return E_INVALIDARG;
+    *pScale = (int)MulDiv((int)WbQueryHostSystemDpi(), 100, 96);
+    return S_OK;
+}
+
+BOOL WINAPI WbSetWindowFeedbackSetting(HWND hwnd, int feedback, DWORD dwFlags, UINT32 size, const void* configuration) {
+    (void)hwnd; (void)feedback; (void)dwFlags; (void)size; (void)configuration;
+    return TRUE;
+}
+
 /* Pointer APIs */
 BOOL WINAPI WbEnableMouseInPointer(BOOL fEnable) {
     g_MouseInPointer = fEnable ? TRUE : FALSE;

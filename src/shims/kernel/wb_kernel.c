@@ -473,6 +473,84 @@ BOOL WINAPI WbGetSystemCpuSetInformation(PVOID Information, ULONG BufferLength, 
     return TRUE;
 }
 
+/* ============================================================================
+ * 7. v0.3 Runtime Wave: Chromium Memory Pressure, Python DLL Dirs, ProductInfo & ICU
+ * ============================================================================ */
+DWORD WINAPI WbDiscardVirtualMemory(PVOID VirtualAddress, SIZE_T Size) {
+    if (!VirtualAddress || Size == 0) return ERROR_INVALID_PARAMETER;
+    VirtualAlloc(VirtualAddress, Size, MEM_RESET, PAGE_READWRITE);
+    return ERROR_SUCCESS;
+}
+
+DWORD WINAPI WbOfferVirtualMemory(PVOID VirtualAddress, SIZE_T Size, int Priority) {
+    (void)VirtualAddress; (void)Size; (void)Priority;
+    return ERROR_SUCCESS;
+}
+
+DWORD WINAPI WbReclaimVirtualMemory(const void* VirtualAddress, SIZE_T Size) {
+    (void)VirtualAddress; (void)Size;
+    return ERROR_SUCCESS;
+}
+
+BOOL WINAPI WbSetProcessInformation(HANDLE hProcess, int ProcessInformationClass, LPVOID ProcessInformation, DWORD ProcessInformationSize) {
+    (void)hProcess; (void)ProcessInformationClass; (void)ProcessInformation; (void)ProcessInformationSize;
+    return TRUE;
+}
+
+BOOL WINAPI WbGetProcessInformation(HANDLE hProcess, int ProcessInformationClass, LPVOID ProcessInformation, DWORD ProcessInformationSize) {
+    (void)hProcess; (void)ProcessInformationClass;
+    if (ProcessInformation && ProcessInformationSize > 0) memset(ProcessInformation, 0, ProcessInformationSize);
+    return TRUE;
+}
+
+BOOL WINAPI WbSetThreadInformation(HANDLE hThread, int ThreadInformationClass, LPVOID ThreadInformation, DWORD ThreadInformationSize) {
+    (void)hThread; (void)ThreadInformationClass; (void)ThreadInformation; (void)ThreadInformationSize;
+    return TRUE;
+}
+
+BOOL WINAPI WbGetThreadInformation(HANDLE hThread, int ThreadInformationClass, LPVOID ThreadInformation, DWORD ThreadInformationSize) {
+    (void)hThread; (void)ThreadInformationClass;
+    if (ThreadInformation && ThreadInformationSize > 0) memset(ThreadInformation, 0, ThreadInformationSize);
+    return TRUE;
+}
+
+BOOL WINAPI WbGetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion, DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType) {
+    (void)dwOSMajorVersion; (void)dwOSMinorVersion; (void)dwSpMajorVersion; (void)dwSpMinorVersion;
+    if (!pdwReturnedProductType) return FALSE;
+    *pdwReturnedProductType = 0x00000030u; /* PRODUCT_PROFESSIONAL */
+    return TRUE;
+}
+
+BOOL WINAPI WbSetDefaultDllDirectories(DWORD DirectoryFlags) {
+    (void)DirectoryFlags;
+    return TRUE;
+}
+
+PVOID WINAPI WbAddDllDirectory(PCWSTR NewDirectory) {
+    if (!NewDirectory) { SetLastError(ERROR_INVALID_PARAMETER); return NULL; }
+    SetDllDirectoryW(NewDirectory);
+    return (PVOID)(ULONG_PTR)0x57424444u;
+}
+
+BOOL WINAPI WbRemoveDllDirectory(PVOID Cookie) {
+    (void)Cookie;
+    return TRUE;
+}
+
+/* Minimal ICU (icu.dll) compatibility exports for Windows 10 1903+ binaries */
+void __cdecl WbIcuGetVersion(uint8_t versionArray[4]) {
+    if (!versionArray) return;
+    versionArray[0] = 72; versionArray[1] = 1; versionArray[2] = 0; versionArray[3] = 0;
+}
+
+const char* __cdecl WbIcuGetDefaultLocale(void) {
+    return "en_US";
+}
+
+const char* __cdecl WbIcuGetDefaultConverter(void) {
+    return "UTF-8";
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

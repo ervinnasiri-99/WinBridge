@@ -1,0 +1,46 @@
+name: WinBridge CI & Release Build (x64 + x86)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [ x64-release, x86-release ]
+
+    steps:
+      - name: Checkout WinBridge
+        uses: actions/checkout@v4
+
+      - name: Configure (${{ matrix.preset }})
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build (${{ matrix.preset }})
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Run Automated Test Suite (${{ matrix.preset }})
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --verbose
+
+      - name: Smoke Test CLI & PE Scanner (${{ matrix.preset }})
+        run: |
+          .\build\${{ matrix.preset }}\bin\winbridge-cli.exe doctor
+          .\build\${{ matrix.preset }}\bin\winbridge-cli.exe scan .\build\${{ matrix.preset }}\bin\WinBridgeSetup.exe
+
+      - name: Upload Build Artifacts (${{ matrix.preset }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: WinBridge-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/bin/*.exe
+            build/${{ matrix.preset }}/bin/*.dll
+            build/${{ matrix.preset }}/bin/*.inf
+            build/${{ matrix.preset }}/bin/*.sys
+            LICENSE
+            README.md

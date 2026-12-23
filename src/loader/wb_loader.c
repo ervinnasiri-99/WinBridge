@@ -17,6 +17,8 @@ volatile uint32_t  g_WbActiveDeltaMask = WB_DELTA_NONE;
 volatile uint32_t  g_WbTargetSpoofOs  = WB_TARGET_WIN10_22H2;
 volatile uint32_t  g_WbActiveFlags    = WB_FLAGS_DEFAULT;
 volatile int       g_WbDriverAvailable = 0;
+volatile uint32_t  g_WbStrictLegacyOs = 0;
+wchar_t            g_WbBinDir[260]    = { 0 };
 static volatile long g_WbInitialized  = 0;
 
 /* Zero-CRT memory/string helpers */
@@ -108,46 +110,55 @@ static int WbStrCmpA(const char* a, const char* b) {
     return (unsigned char)*a - (unsigned char)*b;
 }
 
-/* Dynamically resolve any ntdll.dll export via PEB->Ldr without SDK lib dependencies */
-PVOID WbGetNtdllProc(const char* procName) {
+/* Generic PEB module lookup & EAT export resolver (zero kernel32 imports!) */
+HMODULE WbFindLoadedModuleW(const wchar_t* baseName) {
     WB_PEB* peb = WbGetPeb();
-    if (!peb || !peb->Ldr || !procName) return NULL;
+    if (!peb || !peb->Ldr || !baseName) return NULL;
 
     LIST_ENTRY* head = &peb->Ldr->InLoadOrderModuleList;
-    LIST_ENTRY* cur = head->Flink;
-    HMODULE ntdllBase = NULL;
-
+    LIST_ENTRY* cur  = head->Flink;
     while (cur && cur != head) {
         WB_LDR_DATA_TABLE_ENTRY* entry = CONTAINING_RECORD(cur, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
-        if (entry->BaseDllName.Buffer && WbWcsICmp(entry->BaseDllName.Buffer, L"ntdll.dll") == 0) {
-            ntdllBase = (HMODULE)entry->DllBase;
-            break;
+        if (entry->BaseDllName.Buffer && WbWcsICmp(entry->BaseDllName.Buffer, baseName) == 0) {
+            return (HMODULE)entry->DllBase;
         }
         cur = cur->Flink;
     }
-    if (!ntdllBase) return NULL;
+    return NULL;
+}
 
-    BYTE* base = (BYTE*)ntdllBase;
+PVOID WbGetModuleExportA(HMODULE hMod, const char* procName) {
+    if (!hMod || !procName) return NULL;
+    BYTE* base = (BYTE*)hMod;
     IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE) return NULL;
 
     DWORD expRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+    DWORD expSz  = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
     if (!expRva) return NULL;
 
     IMAGE_EXPORT_DIRECTORY* exp = (IMAGE_EXPORT_DIRECTORY*)(base + expRva);
     DWORD* names = (DWORD*)(base + exp->AddressOfNames);
-    WORD* ords   = (WORD*)(base + exp->AddressOfNameOrdinals);
+    WORD*  ords  = (WORD*)(base + exp->AddressOfNameOrdinals);
     DWORD* funcs = (DWORD*)(base + exp->AddressOfFunctions);
 
     for (DWORD i = 0; i < exp->NumberOfNames; ++i) {
         const char* curName = (const char*)(base + names[i]);
         if (WbStrCmpA(curName, procName) == 0) {
-            return (PVOID)(base + funcs[ords[i]]);
+            DWORD fnRva = funcs[ords[i]];
+            /* Ignore forwarded export strings inside export directory */
+            if (fnRva >= expRva && fnRva < expRva + expSz) return NULL;
+            return (PVOID)(base + fnRva);
         }
     }
     return NULL;
+}
+
+/* Dynamically resolve any ntdll.dll export via PEB->Ldr without SDK lib dependencies */
+PVOID WbGetNtdllProc(const char* procName) {
+    return WbGetModuleExportA(WbFindLoadedModuleW(L"ntdll.dll"), procName);
 }
 
 /* Read environment variable directly from PEB->ProcessParameters->Environment */
@@ -232,6 +243,40 @@ static void WbProbeHostOs(void) {
     wchar_t traceBuf[16];
     if (WbGetEnvVarW(WB_ENV_TRACE_W, traceBuf, 16) && traceBuf[0] == L'1') {
         g_WbActiveFlags |= WB_FLAG_TRACE_LOGGING;
+    }
+
+    /* VM-less Strict Legacy Sandbox Mode (--strict-os=win7|win81) */
+    wchar_t strictBuf[32];
+    if (WbGetEnvVarW(WB_ENV_STRICT_LEGACY_W, strictBuf, 32)) {
+        if (WbWcsICmp(strictBuf, L"6.1") == 0 || WbWcsICmp(strictBuf, L"win7") == 0) {
+            g_WbStrictLegacyOs = WB_HOST_WIN7_SP1;
+            detected = WB_HOST_WIN7_SP1;
+            simulated = 1;
+        } else if (WbWcsICmp(strictBuf, L"6.3") == 0 || WbWcsICmp(strictBuf, L"win81") == 0 || WbWcsICmp(strictBuf, L"8.1") == 0) {
+            g_WbStrictLegacyOs = WB_HOST_WIN81;
+            detected = WB_HOST_WIN81;
+            simulated = 1;
+        }
+    }
+
+    /* Capture WinBridge binary directory for shim loading */
+    if (!WbGetEnvVarW(WB_ENV_BIN_DIR_W, g_WbBinDir, 260)) {
+        WB_PEB* peb = WbGetPeb();
+        if (peb && peb->Ldr) {
+            LIST_ENTRY* head = &peb->Ldr->InLoadOrderModuleList;
+            LIST_ENTRY* cur  = head->Flink;
+            while (cur && cur != head) {
+                WB_LDR_DATA_TABLE_ENTRY* e = CONTAINING_RECORD(cur, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
+                if (e->BaseDllName.Buffer && WbWcsICmp(e->BaseDllName.Buffer, L"wb_loader.dll") == 0 && e->FullDllName.Buffer) {
+                    WbWcsCopy(g_WbBinDir, 260, e->FullDllName.Buffer);
+                    size_t len = WbWcsLen(g_WbBinDir);
+                    while (len > 0 && g_WbBinDir[len - 1] != L'\\' && g_WbBinDir[len - 1] != L'/') --len;
+                    if (len > 0) g_WbBinDir[len - 1] = L'\0';
+                    break;
+                }
+                cur = cur->Flink;
+            }
+        }
     }
 
     g_WbHostOs = detected;
