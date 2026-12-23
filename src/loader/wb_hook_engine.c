@@ -252,7 +252,26 @@ static HMODULE WINAPI WbHookedLoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile
 }
 
 static HMODULE WINAPI WbHookedLoadLibraryW(LPCWSTR lpLibFileName) {
-    return WbHookedLoadLibraryExW(lpLibFileName, NULL, 0);
+    if (lpLibFileName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+        wchar_t redir[128];
+        if (WbMapDllToShimW(lpLibFileName, redir, 128) && WbWcsNICmp(redir, L"wb_", 3) == 0) {
+            for (int i = 0; i < WB_SHIM_COUNT; ++i) {
+                if (WbWcsICmp(redir, kShimDllNames[i]) == 0) {
+                    HMODULE h = WbLoadShimByIndex(i);
+                    if (h) {
+                        g_Stats.dll_redirects++;
+                        WbLogEvent(WB_LOG_TRACE, "hook-ldr", "Redirected LoadLibraryW to WinBridge shim");
+                        g_HookReentrant = 0;
+                        return h;
+                    }
+                }
+            }
+        }
+        g_HookReentrant = 0;
+    }
+    if (g_OrigLoadLibraryW)   return g_OrigLoadLibraryW(lpLibFileName);
+    if (g_OrigLoadLibraryExW) return g_OrigLoadLibraryExW(lpLibFileName, NULL, 0);
+    return NULL;
 }
 
 static HMODULE WINAPI WbHookedLoadLibraryA(LPCSTR lpLibFileName) {
@@ -261,8 +280,18 @@ static HMODULE WINAPI WbHookedLoadLibraryA(LPCSTR lpLibFileName) {
         size_t i = 0;
         while (lpLibFileName[i] && i + 1 < 260) { wBuf[i] = (wchar_t)(unsigned char)lpLibFileName[i]; ++i; }
         wBuf[i] = L'\0';
-        HMODULE h = WbHookedLoadLibraryExW(wBuf, NULL, 0);
-        if (h) return h;
+        if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+            wchar_t redir[128];
+            if (WbMapDllToShimW(wBuf, redir, 128) && WbWcsNICmp(redir, L"wb_", 3) == 0) {
+                for (int idx = 0; idx < WB_SHIM_COUNT; ++idx) {
+                    if (WbWcsICmp(redir, kShimDllNames[idx]) == 0) {
+                        HMODULE h = WbLoadShimByIndex(idx);
+                        if (h) { g_Stats.dll_redirects++; g_HookReentrant = 0; return h; }
+                    }
+                }
+            }
+            g_HookReentrant = 0;
+        }
     }
     return g_OrigLoadLibraryA ? g_OrigLoadLibraryA(lpLibFileName) : NULL;
 }
@@ -433,15 +462,22 @@ static int WbShouldSkipModuleForIatHook(const wchar_t* fullPath, const wchar_t* 
     return 0;
 }
 
-WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
+static PVOID WbResolveKernelExport(const char* name) {
     HMODULE hK32 = WbFindLoadedModuleW(L"kernel32.dll");
-    if (hK32) {
-        if (!g_OrigLoadLibraryW)   g_OrigLoadLibraryW   = (PFN_LoadLibraryW)WbGetModuleExportA(hK32, "LoadLibraryW");
-        if (!g_OrigLoadLibraryExW) g_OrigLoadLibraryExW = (PFN_LoadLibraryExW)WbGetModuleExportA(hK32, "LoadLibraryExW");
-        if (!g_OrigLoadLibraryA)   g_OrigLoadLibraryA   = (PFN_LoadLibraryA)WbGetModuleExportA(hK32, "LoadLibraryA");
-        if (!g_OrigGetProcAddress) g_OrigGetProcAddress = (PFN_GetProcAddress)WbGetModuleExportA(hK32, "GetProcAddress");
-        if (!g_OrigCreateProcessW) g_OrigCreateProcessW = (PFN_CreateProcessW)WbGetModuleExportA(hK32, "CreateProcessW");
+    PVOID fn = hK32 ? WbGetModuleExportA(hK32, name) : NULL;
+    if (!fn) {
+        HMODULE hKb = WbFindLoadedModuleW(L"kernelbase.dll");
+        if (hKb) fn = WbGetModuleExportA(hKb, name);
     }
+    return fn;
+}
+
+WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
+    if (!g_OrigLoadLibraryW)   g_OrigLoadLibraryW   = (PFN_LoadLibraryW)WbResolveKernelExport("LoadLibraryW");
+    if (!g_OrigLoadLibraryExW) g_OrigLoadLibraryExW = (PFN_LoadLibraryExW)WbResolveKernelExport("LoadLibraryExW");
+    if (!g_OrigLoadLibraryA)   g_OrigLoadLibraryA   = (PFN_LoadLibraryA)WbResolveKernelExport("LoadLibraryA");
+    if (!g_OrigGetProcAddress) g_OrigGetProcAddress = (PFN_GetProcAddress)WbResolveKernelExport("GetProcAddress");
+    if (!g_OrigCreateProcessW) g_OrigCreateProcessW = (PFN_CreateProcessW)WbResolveKernelExport("CreateProcessW");
 
     WB_PEB* peb = WbGetPeb();
     if (!peb || !peb->Ldr) return 0;
