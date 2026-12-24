@@ -21,6 +21,8 @@ typedef HMODULE (WINAPI *PFN_LoadLibraryA)(LPCSTR);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 typedef LPVOID  (WINAPI *PFN_VirtualAlloc)(LPVOID, SIZE_T, DWORD, DWORD);
 typedef BOOL    (WINAPI *PFN_VirtualProtect)(LPVOID, SIZE_T, DWORD, PDWORD);
+typedef BOOL    (WINAPI *PFN_GetFileVersionInfoW)(LPCWSTR, DWORD, DWORD, LPVOID);
+typedef BOOL    (WINAPI *PFN_VerQueryValueW)(LPCVOID, LPCWSTR, LPVOID*, PUINT);
 typedef BOOL    (WINAPI *PFN_GetVersionExW)(LPOSVERSIONINFOW);
 typedef BOOL    (WINAPI *PFN_CreateProcessW)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
 typedef LPVOID  (WINAPI *PFN_VirtualAllocEx)(HANDLE, LPVOID, SIZE_T, DWORD, DWORD);
@@ -39,7 +41,10 @@ static PFN_LoadLibraryExW g_OrigLoadLibraryExW = NULL;
 static PFN_LoadLibraryA   g_OrigLoadLibraryA   = NULL;
 static PFN_GetProcAddress g_OrigGetProcAddress = NULL;
 static PFN_VirtualAlloc   g_OrigVirtualAlloc   = NULL;
-static PFN_VirtualProtect g_OrigVirtualProtect = NULL;
+static PFN_VirtualProtect      g_OrigVirtualProtect      = NULL;
+static PFN_GetFileVersionInfoW g_OrigGetFileVersionInfoW = NULL;
+static PFN_VerQueryValueW      g_OrigVerQueryValueW      = NULL;
+static volatile LPVOID         g_LastKernel32VerBlock    = NULL;
 static PFN_CreateProcessW g_OrigCreateProcessW = NULL;
 
 static const wchar_t* const kShimDllNames[] = {
@@ -324,6 +329,8 @@ static BOOL WINAPI WbHookedVerifyVersionInfoW(LPOSVERSIONINFOEXW lpVer, DWORD dw
 static BOOL WINAPI WbHookedVerifyVersionInfoA(LPOSVERSIONINFOEXA lpVer, DWORD dwTypeMask, DWORDLONG dwlCondMask);
 static BOOL WINAPI WbHookedGetVersionExW(LPOSVERSIONINFOW lpVersionInformation);
 static BOOL WINAPI WbHookedGetVersionExA(LPOSVERSIONINFOA lpVersionInformation);
+static BOOL WINAPI WbHookedGetFileVersionInfoW(LPCWSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData);
+static BOOL WINAPI WbHookedVerQueryValueW(LPCVOID pBlock, LPCWSTR lpSubBlock, LPVOID* lplpBuffer, PUINT puLen);
 
 static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
     int isName = (lpProcName != NULL && ((ULONG_PTR)lpProcName >> 16) != 0);
@@ -336,6 +343,8 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
         if (WbStrICmpA(lpProcName, "VerifyVersionInfoA") == 0)   return (FARPROC)WbHookedVerifyVersionInfoA;
         if (WbStrICmpA(lpProcName, "GetVersionExW") == 0)        return (FARPROC)WbHookedGetVersionExW;
         if (WbStrICmpA(lpProcName, "GetVersionExA") == 0)        return (FARPROC)WbHookedGetVersionExA;
+        if (WbStrICmpA(lpProcName, "GetFileVersionInfoW") == 0)  return (FARPROC)WbHookedGetFileVersionInfoW;
+        if (WbStrICmpA(lpProcName, "VerQueryValueW") == 0)       return (FARPROC)WbHookedVerQueryValueW;
     }
 
     if (isName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
@@ -389,6 +398,48 @@ static LPVOID WINAPI WbHookedVirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD
     DWORD cleanProt = flProtect & ~0x40000000u;
     DWORD cleanType = flAllocationType & ~(0x00040000u | 0x00004000u);
     return g_OrigVirtualAlloc ? g_OrigVirtualAlloc(lpAddress, dwSize, cleanType, cleanProt) : NULL;
+}
+
+static BOOL WINAPI WbHookedGetFileVersionInfoW(LPCWSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData) {
+    BOOL ok = g_OrigGetFileVersionInfoW ? g_OrigGetFileVersionInfoW(lptstrFilename, dwHandle, dwLen, lpData) : FALSE;
+    if (ok && lptstrFilename && lpData) {
+        const wchar_t* base = lptstrFilename;
+        for (const wchar_t* p = lptstrFilename; *p != L'\0'; ++p) {
+            if (*p == L'\\' || *p == L'/') base = p + 1;
+        }
+        if (WbWcsICmp(base, L"kernel32.dll") == 0 || WbWcsICmp(base, L"kernelbase.dll") == 0 || WbWcsICmp(base, L"ntdll.dll") == 0) {
+            g_LastKernel32VerBlock = lpData;
+            WbLogEvent(WB_LOG_TRACE, "verspoof", "Tracked kernel32/ntdll version block for Chromium/Electron spoof");
+        }
+    }
+    return ok;
+}
+
+static BOOL WINAPI WbHookedVerQueryValueW(LPCVOID pBlock, LPCWSTR lpSubBlock, LPVOID* lplpBuffer, PUINT puLen) {
+    BOOL ok = g_OrigVerQueryValueW ? g_OrigVerQueryValueW(pBlock, lpSubBlock, lplpBuffer, puLen) : FALSE;
+    if (ok && pBlock && lpSubBlock && lplpBuffer && *lplpBuffer && puLen && *puLen >= sizeof(VS_FIXEDFILEINFO)) {
+        if (WbWcsICmp(lpSubBlock, L"\\") == 0 && (pBlock == g_LastKernel32VerBlock || g_WbHostOs != WB_HOST_WIN10_PLUS)) {
+            VS_FIXEDFILEINFO* ffi = (VS_FIXEDFILEINFO*)(*lplpBuffer);
+            if (ffi->dwSignature == 0xFEEF04BDu &&
+                ((ffi->dwFileVersionMS >> 16) == 6) &&
+                !WbIsSystemCaller(_ReturnAddress())) {
+                DWORD bld = (g_WbTargetSpoofOs == WB_TARGET_WIN11_24H2) ? 26100u : 19045u;
+                DWORD oldProt = 0;
+                PVOID pageAddr = ffi;
+                SIZE_T pageSize = sizeof(VS_FIXEDFILEINFO);
+                HMODULE hNtdll = WbFindLoadedModuleW(L"ntdll.dll");
+                PFN_NtProtectVirtualMemory pProt = hNtdll ? (PFN_NtProtectVirtualMemory)WbGetModuleExportA(hNtdll, "NtProtectVirtualMemory") : NULL;
+                if (pProt && NT_SUCCESS(pProt((HANDLE)(LONG_PTR)-1, &pageAddr, &pageSize, PAGE_READWRITE, &oldProt))) {
+                    ffi->dwFileVersionMS    = (10u << 16) | 0u;
+                    ffi->dwFileVersionLS    = (bld << 16) | 1u;
+                    ffi->dwProductVersionMS = (10u << 16) | 0u;
+                    ffi->dwProductVersionLS = (bld << 16) | 1u;
+                    pProt((HANDLE)(LONG_PTR)-1, &pageAddr, &pageSize, oldProt, &oldProt);
+                }
+            }
+        }
+    }
+    return ok;
 }
 
 static BOOL WINAPI WbHookedVirtualProtect(LPVOID lpAddress, SIZE_T dwSize, DWORD flNewProtect, PDWORD lpflOldProtect) {
@@ -660,6 +711,13 @@ static PVOID WbResolveKernelExport(const char* name) {
 
 static void WbHookSingleModule(HMODULE mod) {
     if (!mod) return;
+    if (!g_OrigGetFileVersionInfoW || !g_OrigVerQueryValueW) {
+        HMODULE hVer = WbFindLoadedModuleW(L"version.dll");
+        if (hVer) {
+            if (!g_OrigGetFileVersionInfoW) g_OrigGetFileVersionInfoW = (PFN_GetFileVersionInfoW)WbGetModuleExportA(hVer, "GetFileVersionInfoW");
+            if (!g_OrigVerQueryValueW)      g_OrigVerQueryValueW      = (PFN_VerQueryValueW)WbGetModuleExportA(hVer, "VerQueryValueW");
+        }
+    }
     /* Always honor WbShouldSkipModuleForIatHook (skips System32, SysWOW64, WinSxS, wb_*, CRT, ntdll/k32) */
     WB_PEB* peb = WbGetPeb();
     if (!peb || !peb->Ldr) return;
@@ -686,8 +744,10 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersion",         (void*)WbHookedGetVersion,         NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoW", (void*)WbHookedVerifyVersionInfoW, NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoA", (void*)WbHookedVerifyVersionInfoA, NULL);
-    hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",      (void*)WbHookedRtlGetVersion,      NULL);
+    hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",       (void*)WbHookedRtlGetVersion,       NULL);
     hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlVerifyVersionInfo",(void*)WbHookedRtlVerifyVersionInfo, NULL);
+    hits += WbHookPatchIat(mod, "version.dll",  "GetFileVersionInfoW", (void*)WbHookedGetFileVersionInfoW,  (void**)&g_OrigGetFileVersionInfoW);
+    hits += WbHookPatchIat(mod, "version.dll",  "VerQueryValueW",      (void*)WbHookedVerQueryValueW,       (void**)&g_OrigVerQueryValueW);
     if (hits > 0) {
         g_Stats.iat_modules_hooked++;
     }
