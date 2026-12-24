@@ -536,6 +536,24 @@ static BOOL WINAPI WbHookedCreateProcessW(
     return TRUE;
 }
 
+/* Match exact DLL name OR wildcard kernel/api-ms-win-core-* group so modern Rust,
+ * Chromium, Electron, Qt6, and .NET binaries importing GetProcAddress/LoadLibrary/VerifyVersionInfo
+ * from api-ms-win-core-libraryloader-* or kernelbase.dll are hooked automatically! */
+static int WbImportDllMatches(const char* curDll, const char* pattern) {
+    if (WbStrICmpA(curDll, pattern) == 0) return 1;
+    if (WbStrICmpA(pattern, "kernel32.dll") == 0) {
+        if (WbStrICmpA(curDll, "kernelbase.dll") == 0) return 1;
+        const char* prefix = "api-ms-win-core-";
+        for (size_t i = 0; prefix[i] != '\0'; ++i) {
+            char a = curDll[i];
+            if (a >= 'A' && a <= 'Z') a = (char)(a + ('a' - 'A'));
+            if (a != prefix[i]) return 0;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 int WbHookPatchIat(HMODULE targetModule, const char* importDll, const char* funcName, void* replacement, void** outOriginal) {
     if (!targetModule || !importDll || !funcName || !replacement) return 0;
 
@@ -552,9 +570,10 @@ int WbHookPatchIat(HMODULE targetModule, const char* importDll, const char* func
     if (!impRva) return 0;
 
     IMAGE_IMPORT_DESCRIPTOR* desc = (IMAGE_IMPORT_DESCRIPTOR*)(base + impRva);
+    int totalPatched = 0;
     for (; desc->Name != 0; ++desc) {
         const char* curDll = (const char*)(base + desc->Name);
-        if (WbStrICmpA(curDll, importDll) != 0) continue;
+        if (!WbImportDllMatches(curDll, importDll)) continue;
 
         IMAGE_THUNK_DATA* origThunk = (IMAGE_THUNK_DATA*)(base + (desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk));
         IMAGE_THUNK_DATA* iatThunk  = (IMAGE_THUNK_DATA*)(base + desc->FirstThunk);
@@ -571,10 +590,20 @@ int WbHookPatchIat(HMODULE targetModule, const char* importDll, const char* func
                     iatThunk->u1.Function = (ULONG_PTR)replacement;
                     pNtProtect((HANDLE)(LONG_PTR)-1, &pageAddr, &pageSize, oldProt, &oldProt);
                     g_Stats.iat_thunks_patched++;
-                    return 1;
+                    totalPatched++;
                 }
             }
         }
+    }
+    return totalPatched;
+}
+
+static int WbContainsPathSubstrI(const wchar_t* haystack, const wchar_t* needle) {
+    size_t hLen = WbWcsLen(haystack);
+    size_t nLen = WbWcsLen(needle);
+    if (nLen == 0 || nLen > hLen) return 0;
+    for (size_t i = 0; i <= hLen - nLen; ++i) {
+        if (WbWcsNICmp(haystack + i, needle, nLen) == 0) return 1;
     }
     return 0;
 }
@@ -582,10 +611,22 @@ int WbHookPatchIat(HMODULE targetModule, const char* importDll, const char* func
 static int WbShouldSkipModuleForIatHook(const wchar_t* fullPath, const wchar_t* baseName) {
     if (!baseName) return 1;
     if (WbWcsNICmp(baseName, L"wb_", 3) == 0) return 1;
+    if (WbWcsNICmp(baseName, L"api-ms-", 7) == 0 ||
+        WbWcsNICmp(baseName, L"ext-ms-", 7) == 0 ||
+        WbWcsNICmp(baseName, L"ucrtbase", 8) == 0 ||
+        WbWcsNICmp(baseName, L"vcruntime", 9) == 0 ||
+        WbWcsNICmp(baseName, L"msvcp", 5) == 0 ||
+        WbWcsNICmp(baseName, L"concrt", 6) == 0) return 1;
     if (WbWcsICmp(baseName, L"ntdll.dll") == 0 ||
         WbWcsICmp(baseName, L"kernel32.dll") == 0 ||
         WbWcsICmp(baseName, L"kernelbase.dll") == 0) return 1;
-    if (fullPath && WbIsSystemModulePathW(fullPath)) return 1;
+    /* NEVER IAT-hook Windows OS system DLLs (bcrypt, combase, rpcrt4, advapi32, etc.) */
+    if (fullPath && (
+        WbContainsPathSubstrI(fullPath, L"\\windows\\system32\\") ||
+        WbContainsPathSubstrI(fullPath, L"\\windows\\syswow64\\") ||
+        WbContainsPathSubstrI(fullPath, L"\\windows\\winsxs\\"))) {
+        return 1;
+    }
     return 0;
 }
 

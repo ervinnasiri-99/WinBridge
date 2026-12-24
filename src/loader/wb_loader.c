@@ -389,11 +389,46 @@ WB_LOADER_API int __stdcall WbIsKernelDriverAvailable(void) {
     return g_WbDriverAvailable;
 }
 
+/* Minimal RTL_VERIFIER_PROVIDER_DESCRIPTOR so IFEO VerifierDlls never aborts with 0xC0000142 */
+typedef struct _WB_VERIFIER_DLL_DESCRIPTOR {
+    PWSTR  DllName;
+    DWORD  DllFlags;
+    PVOID  DllAddress;
+    PVOID  DllThunks;
+} WB_VERIFIER_DLL_DESCRIPTOR;
+
+typedef struct _WB_VERIFIER_PROVIDER_DESCRIPTOR {
+    DWORD  Length;
+    WB_VERIFIER_DLL_DESCRIPTOR* ProviderDlls;
+    PVOID  ProviderDllLoadCallback;
+    PVOID  ProviderDllUnloadCallback;
+    PWSTR  VerifierImage;
+    DWORD  VerifierFlags;
+    DWORD  VerifierDebug;
+    PVOID  RtlpGetStackTraceAddress;
+    PVOID  RtlpDebugPageHeapCreate;
+    PVOID  RtlpDebugPageHeapDestroy;
+    PVOID  ProviderNtdllHeapFreeCallback;
+} WB_VERIFIER_PROVIDER_DESCRIPTOR;
+
+static WB_VERIFIER_DLL_DESCRIPTOR g_WbEmptyVerifierDlls[1] = { { NULL, 0, NULL, NULL } };
+static WB_VERIFIER_PROVIDER_DESCRIPTOR g_WbVerifierDesc = {
+    sizeof(WB_VERIFIER_PROVIDER_DESCRIPTOR),
+    g_WbEmptyVerifierDlls,
+    NULL, NULL, NULL, 0, 0, NULL, NULL, NULL, NULL
+};
+
 /* Native DLL Entry Point (supports both standard attach and IFEO DLL_PROCESS_VERIFIER = 4) */
 BOOL __stdcall WbDllMainEntry(HINSTANCE hInstance, DWORD dwReason, LPVOID lpReserved) {
     (void)hInstance;
-    (void)lpReserved;
-    if (dwReason == DLL_PROCESS_ATTACH || dwReason == 4 /* DLL_PROCESS_VERIFIER */) {
+    if (dwReason == 4 /* DLL_PROCESS_VERIFIER */) {
+        if (lpReserved) {
+            *((WB_VERIFIER_PROVIDER_DESCRIPTOR**)lpReserved) = &g_WbVerifierDesc;
+        }
+        WbInitialize();
+        return TRUE;
+    }
+    if (dwReason == DLL_PROCESS_ATTACH) {
         WbInitialize();
     }
     return TRUE;

@@ -45,25 +45,31 @@ bool SaveAppProfile(const AppProfile& profile, bool registerIfeo, std::wstring& 
                    reinterpret_cast<const BYTE*>(&ifeoFlag), sizeof(DWORD));
     RegCloseKey(hKey);
 
-    /* Optionally register per-app IFEO VerifierDlls in HKLM (requires elevation) */
+    /* Optionally register zero-System32 IFEO Debugger launcher in HKLM (requires elevation).
+     * Using IFEO\Debugger -> winbridge-run.exe --ifeo-child avoids copying DLLs into System32,
+     * prevents 0xC0000142 VerifierDlls failures, and automatically handles Subsystem 10.0 EXEs! */
     if (registerIfeo) {
         std::wstring ifeoPath = std::wstring(WB_REG_IFEO_KEY_W) + L"\\" + name;
         HKEY hIfeo = nullptr;
         st = RegCreateKeyExW(HKEY_LOCAL_MACHINE, ifeoPath.c_str(),
                              0, nullptr, 0, KEY_WRITE, nullptr, &hIfeo, nullptr);
         if (st == ERROR_SUCCESS) {
-            const wchar_t* dll = L"wb_loader.dll";
-            DWORD globalFlag    = 0x00000100u; /* FLG_APPLICATION_VERIFIER */
-            DWORD verifierFlags = 0x80000000u; /* Disable slow Page Heap */
-            DWORD useFilter     = 1u;
-            RegSetValueExW(hIfeo, L"UseFilter", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&useFilter), sizeof(DWORD));
-            RegSetValueExW(hIfeo, L"FilterFullPath", 0, REG_SZ,
-                           reinterpret_cast<const BYTE*>(profile.exe_path.c_str()),
-                           (DWORD)((profile.exe_path.size() + 1) * sizeof(wchar_t)));
-            RegSetValueExW(hIfeo, L"GlobalFlag", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&globalFlag), sizeof(DWORD));
-            RegSetValueExW(hIfeo, L"VerifierFlags", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&verifierFlags), sizeof(DWORD));
-            RegSetValueExW(hIfeo, L"VerifierDlls", 0, REG_SZ,
-                           reinterpret_cast<const BYTE*>(dll), (DWORD)((wcslen(dll) + 1) * sizeof(wchar_t)));
+            wchar_t selfBuf[MAX_PATH] = {};
+            GetModuleFileNameW(nullptr, selfBuf, MAX_PATH);
+            std::wstring ownDir(selfBuf);
+            size_t sl = ownDir.find_last_of(L"\\/");
+            ownDir = (sl == std::wstring::npos) ? L"." : ownDir.substr(0, sl);
+            std::wstring osArg = (profile.target_os == WB_TARGET_WIN11_24H2) ? L"--os=win11" : L"--os=win10";
+            std::wstring dbgCmd = L"\"" + ownDir + L"\\winbridge-run.exe\" --ifeo-child " + osArg;
+
+            /* Clean any legacy VerifierDlls keys first so they don't conflict */
+            RegDeleteValueW(hIfeo, L"VerifierDlls");
+            RegDeleteValueW(hIfeo, L"VerifierFlags");
+            RegDeleteValueW(hIfeo, L"GlobalFlag");
+
+            RegSetValueExW(hIfeo, L"Debugger", 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(dbgCmd.c_str()),
+                           (DWORD)((dbgCmd.size() + 1) * sizeof(wchar_t)));
             RegCloseKey(hIfeo);
         } else {
             outError = L"Saved HKCU profile, but HKLM IFEO registration requires Administrator privileges (use winbridge-run.exe or run elevated).";
@@ -85,6 +91,7 @@ bool RemoveAppProfile(const std::wstring& exePathOrName, std::wstring& outError)
     std::wstring ifeoPath = std::wstring(WB_REG_IFEO_KEY_W) + L"\\" + name;
     HKEY hIfeo = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ifeoPath.c_str(), 0, KEY_WRITE, &hIfeo) == ERROR_SUCCESS) {
+        RegDeleteValueW(hIfeo, L"Debugger");
         RegDeleteValueW(hIfeo, L"VerifierDlls");
         RegDeleteValueW(hIfeo, L"VerifierFlags");
         RegDeleteValueW(hIfeo, L"GlobalFlag");

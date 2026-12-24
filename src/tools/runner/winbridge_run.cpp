@@ -73,16 +73,41 @@ static std::string FindShortExistingExport(HMODULE hMod, size_t maxLen) {
     return "";
 }
 
+/* Check if any of the 6 WinBridge shims actually exports funcName (via DONT_RESOLVE_DLL_REFERENCES
+ * so we NEVER rewrite a WinSxS/ComCtl32 v6 export that WinBridge does not shim!) */
+static bool WinBridgeShimsExportProc(const std::wstring& ownDir, const char* funcName) {
+    static const wchar_t* const kShims[] = {
+        L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
+        L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll"
+    };
+    static HMODULE s_ShimMods[6] = {};
+    static bool s_Loaded = false;
+    if (!s_Loaded) {
+        for (int i = 0; i < 6; ++i) {
+            std::wstring p = ownDir + L"\\" + kShims[i];
+            s_ShimMods[i] = LoadLibraryExW(p.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
+        }
+        s_Loaded = true;
+    }
+    for (int i = 0; i < 6; ++i) {
+        if (s_ShimMods[i] && GetProcAddress(s_ShimMods[i], funcName) != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /*
  * Non-destructive PE preparation for Win7/8.1:
  *  1) Automatically detects static imports missing on the real host OS (e.g. KERNEL32!SetThreadDescription
- *     in FFmpeg 9.1 on Windows 8.1) and rewrites ONLY those entries in a temporary shadow copy to a
- *     safe short export in the same DLL, recording the exact IAT RVA -> original function name in
- *     outFixups so wb_loader.dll patches the live IAT slot to the WinBridge shim BEFORE main() runs!
+ *     in FFmpeg 9.1 on Windows 8.1) AND exported by WinBridge shims, then rewrites ONLY those entries
+ *     in a temporary shadow copy to a safe short export in the same DLL, recording the exact IAT RVA ->
+ *     original function name in outFixups so wb_loader.dll patches the live IAT slot BEFORE main() runs!
  *  2) Optionally patches MajorSubsystemVersion -> 6.1 if --patch-subsystem is requested.
  */
-static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, bool patchSubsys,
-                                             bool trace, std::wstring& outFixups, bool& outIsTemp) {
+static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, const std::wstring& ownDir,
+                                             bool patchSubsys, bool trace,
+                                             std::wstring& outFixups, bool& outIsTemp) {
     outFixups.clear();
     outIsTemp = false;
 
@@ -153,8 +178,10 @@ static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, bool p
                 if (!RvaToFileOffset(buf.size(), desc->Name, secs, fh->NumberOfSections, dllNameOff)) continue;
                 const char* dllNameA = reinterpret_cast<const char*>(buf.data() + dllNameOff);
 
-                /* Skip API sets and UCRT (handled by DLL search path / Win10 forwarders) */
-                if (_strnicmp(dllNameA, "api-ms-", 7) == 0 || _strnicmp(dllNameA, "ext-ms-", 7) == 0) continue;
+                /* Skip API sets, UCRT, and WinSxS comctl32 (manifested v6 exports differ from v5.82) */
+                if (_strnicmp(dllNameA, "api-ms-", 7) == 0 ||
+                    _strnicmp(dllNameA, "ext-ms-", 7) == 0 ||
+                    _stricmp(dllNameA, "comctl32.dll") == 0) continue;
 
                 HMODULE hHostDll = LoadLibraryExA(dllNameA, nullptr, DONT_RESOLVE_DLL_REFERENCES);
                 if (!hHostDll) continue;
@@ -183,8 +210,9 @@ static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, bool p
                     size_t funcLen = std::strlen(funcName);
                     if (funcLen == 0) continue;
 
-                    /* Check if host OS natively exports this function */
-                    if (GetProcAddress(hHostDll, funcName) == nullptr) {
+                    /* Check if host OS natively exports this function AND WinBridge has a shim for it */
+                    if (GetProcAddress(hHostDll, funcName) == nullptr &&
+                        WinBridgeShimsExportProc(ownDir, funcName)) {
                         std::string savedName(funcName);
                         std::string dummy = FindShortExistingExport(hHostDll, funcLen);
                         if (!dummy.empty()) {
@@ -243,6 +271,7 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring strictOs;
     bool patchSubsys = false;
     bool trace = false;
+    bool ifeoChild = false;
     int targetIdx = -1;
 
     for (int i = 1; i < argc; ++i) {
@@ -252,6 +281,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (arg.rfind(L"--simulate=", 0) == 0)  simulateOs = arg.substr(11);
         else if (arg.rfind(L"--strict-os=", 0) == 0) strictOs = arg.substr(12);
         else if (arg == L"--patch-subsystem")        patchSubsys = true;
+        else if (arg == L"--ifeo-child")             ifeoChild = true;
         else if (arg == L"--trace")                  trace = true;
         else { targetIdx = i; break; }
     }
@@ -273,10 +303,11 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
+    std::wstring ownDir = GetOwnDirectory();
     std::wstring targetExe = argv[targetIdx];
     std::wstring staticFixups;
     bool isTempExe = false;
-    std::wstring launchExe = PrepareExecutableForHost(targetExe, patchSubsys, trace, staticFixups, isTempExe);
+    std::wstring launchExe = PrepareExecutableForHost(targetExe, ownDir, patchSubsys, trace, staticFixups, isTempExe);
 
     std::wstring cmdLine = L"\"" + launchExe + L"\"";
     for (int i = targetIdx + 1; i < argc; ++i) {
@@ -285,7 +316,6 @@ int wmain(int argc, wchar_t** argv) {
         cmdLine += (a.find(L' ') != std::wstring::npos) ? (L"\"" + a + L"\"") : a;
     }
 
-    std::wstring ownDir = GetOwnDirectory();
     SetEnvironmentVariableW(WB_ENV_TARGET_OS_W, targetOs.c_str());
     SetEnvironmentVariableW(WB_ENV_BIN_DIR_W, ownDir.c_str());
     if (!simulateOs.empty())    SetEnvironmentVariableW(WB_ENV_SIMULATE_HOST_W, simulateOs.c_str());
@@ -318,11 +348,21 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
     mutableCmd.push_back(L'\0');
 
+    /* When invoked via IFEO\Debugger (--ifeo-child) on the original filename, pass
+     * DEBUG_ONLY_THIS_PROCESS so Windows skips re-invoking IFEO, then detach cleanly! */
+    DWORD createFlags = CREATE_SUSPENDED;
+    bool useDbgDetach = (ifeoChild && !isTempExe);
+    if (useDbgDetach) createFlags |= DEBUG_ONLY_THIS_PROCESS;
+
     if (!CreateProcessW(launchExe.c_str(), mutableCmd.data(), nullptr, nullptr, TRUE,
-                        CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
+                        createFlags, nullptr, nullptr, &si, &pi)) {
         std::wcerr << L"[WinBridge] CreateProcessW failed (error " << GetLastError() << L")\n";
         if (isTempExe) DeleteFileW(launchExe.c_str());
         return 3;
+    }
+    if (useDbgDetach) {
+        DebugSetProcessKillOnExit(FALSE);
+        DebugActiveProcessStop(pi.dwProcessId);
     }
 
     size_t byteLen = (loaderPath.size() + 1) * sizeof(wchar_t);
