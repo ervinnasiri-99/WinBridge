@@ -426,12 +426,17 @@ HRESULT WINAPI WbCreateDispatcherQueueController(PVOID options, PVOID* dispatche
 }
 
 HRESULT WINAPI WbRoGetActivationFactory(WB_HSTRING activatableClassId, REFIID iid, void** factory) {
-    (void)iid;
     if (!factory) return E_POINTER;
     *factory = NULL;
     PCWSTR name = WbWindowsGetStringRawBuffer(activatableClassId, NULL);
     if (!WbIsSupportedDesktopWinRtClass(name)) {
         return REGDB_E_CLASSNOTREG;
+    }
+    if (iid &&
+        !IsEqualIID(iid, &IID_IUnknown) &&
+        !IsEqualIID(iid, &WB_IID_IInspectable) &&
+        !IsEqualIID(iid, &WB_IID_IActivationFactory)) {
+        return E_NOINTERFACE;
     }
     WB_WINRT_OBJECT* obj = WbCreateWinRtObj(name);
     if (!obj) return E_OUTOFMEMORY;
