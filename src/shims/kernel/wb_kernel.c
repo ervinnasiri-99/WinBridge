@@ -894,6 +894,26 @@ LONG WINAPI WbAppPolicyGetProcessTerminationMethod(HANDLE processToken, DWORD* p
     return ERROR_SUCCESS;
 }
 
+/* Windows 10 api-ms-win-core-realtime-l1-1-1.dll exports (Chrome 159 delay-load) */
+void WINAPI WbQueryInterruptTime(PULONGLONG lpInterruptTime) {
+    if (!lpInterruptTime) return;
+    *lpInterruptTime = GetTickCount64() * 10000ULL;
+}
+
+void WINAPI WbQueryInterruptTimePrecise(PULONGLONG lpInterruptTimePrecise) {
+    if (!lpInterruptTimePrecise) return;
+    LARGE_INTEGER freq, now;
+    if (QueryPerformanceFrequency(&freq) && QueryPerformanceCounter(&now) && freq.QuadPart > 0) {
+        *lpInterruptTimePrecise = (ULONGLONG)((now.QuadPart * 10000000ULL) / freq.QuadPart);
+    } else {
+        *lpInterruptTimePrecise = GetTickCount64() * 10000ULL;
+    }
+}
+
+void WINAPI WbQueryUnbiasedInterruptTimePrecise(PULONGLONG lpUnbiasedInterruptTimePrecise) {
+    WbQueryInterruptTimePrecise(lpUnbiasedInterruptTimePrecise);
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

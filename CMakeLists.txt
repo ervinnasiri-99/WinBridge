@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 1.3.0 LANGUAGES C CXX)
+project(WinBridge VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -156,6 +156,11 @@ wb_add_forwarder(wb_fwd_d3d12     d3d12     wb_dx
 )
 wb_add_forwarder(wb_fwd_coremsg   CoreMessaging wb_com_winrt
     CreateDispatcherQueueController
+)
+wb_add_forwarder(wb_fwd_realtime  api-ms-win-core-realtime-l1-1-1 wb_kernel
+    QueryInterruptTime
+    QueryInterruptTimePrecise
+    QueryUnbiasedInterruptTimePrecise
 )
 wb_add_forwarder(wb_fwd_webauthn  webauthn  wb_crypto_net
     WebAuthNGetApiVersionNumber
