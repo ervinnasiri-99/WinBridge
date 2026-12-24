@@ -424,6 +424,31 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
             WbLogEvent(WB_LOG_TRACE, "hook-gpa", lpProcName);
             return (FARPROC)shimFn;
         }
+        if (g_WbActiveFlags & WB_FLAG_TRACE_LOGGING) {
+            wchar_t te[8];
+            if (WbGetEnvVarW(WB_ENV_TRACE_W, te, 8) && te[0] == L'1') {
+                HMODULE hK32 = WbFindLoadedModuleW(L"kernel32.dll");
+                if (hK32) {
+                    typedef HANDLE (WINAPI *PFN_GetStdHandle)(DWORD);
+                    typedef BOOL   (WINAPI *PFN_WriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
+                    PFN_GetStdHandle pStd = (PFN_GetStdHandle)WbGetModuleExportA(hK32, "GetStdHandle");
+                    PFN_WriteFile    pWr  = (PFN_WriteFile)WbGetModuleExportA(hK32, "WriteFile");
+                    if (pStd && pWr) {
+                        HANDLE hErr = pStd((DWORD)-12);
+                        if (hErr && hErr != INVALID_HANDLE_VALUE) {
+                            char buf[192];
+                            WbStrCopy(buf, sizeof(buf), "[WB-MISS] ");
+                            size_t pos = WbStrLen(buf);
+                            WbStrCopy(buf + pos, sizeof(buf) - pos, lpProcName);
+                            pos = WbStrLen(buf);
+                            WbStrCopy(buf + pos, sizeof(buf) - pos, "\r\n");
+                            DWORD bw = 0;
+                            pWr(hErr, buf, (DWORD)WbStrLen(buf), &bw, NULL);
+                        }
+                    }
+                }
+            }
+        }
     }
     return NULL;
 }

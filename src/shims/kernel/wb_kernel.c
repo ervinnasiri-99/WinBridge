@@ -879,6 +879,21 @@ LONG WINAPI WbNCryptCreateClaim(HANDLE hSubjectKey, HANDLE hAuthorityKey, DWORD 
     return (LONG)0x80090027L; /* NTE_NOT_SUPPORTED */
 }
 
+/* Windows 11 24H2 / Chromium 159 missing APIs caught live by [WB-MISS] tracer */
+PVOID WINAPI WbFlsGetValue2(DWORD dwFlsIndex) {
+    return FlsGetValue(dwFlsIndex);
+}
+
+BOOL WINAPI WbDnsIsZtEnabled(void) {
+    return FALSE;
+}
+
+LONG WINAPI WbAppPolicyGetProcessTerminationMethod(HANDLE processToken, DWORD* policy) {
+    (void)processToken;
+    if (policy) *policy = 0; /* AppPolicyProcessTerminationMethod_ExitProcess */
+    return ERROR_SUCCESS;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

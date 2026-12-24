@@ -68,3 +68,6 @@ EXPORTS
     NetGetAadJoinInformation       = WbNetGetAadJoinInformation
     NetFreeAadJoinInformation      = WbNetFreeAadJoinInformation
     NCryptCreateClaim              = WbNCryptCreateClaim
+    FlsGetValue2                   = WbFlsGetValue2
+    DnsIsZtEnabled                 = WbDnsIsZtEnabled
+    AppPolicyGetProcessTerminationMethod = WbAppPolicyGetProcessTerminationMethod
