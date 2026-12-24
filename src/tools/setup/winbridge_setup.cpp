@@ -355,7 +355,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
         std::wstring fwdDstDir = targetDir + L"\\win10_shims";
         SHCreateDirectoryExW(nullptr, fwdDstDir.c_str(), nullptr);
         const wchar_t* fwdFiles[] = {
-            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll", L"xaudio2_9.dll"
+            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll", L"CoreMessaging.dll", L"xaudio2_9.dll"
         };
         int fwdCopied = 0;
         for (const wchar_t* f : fwdFiles) {

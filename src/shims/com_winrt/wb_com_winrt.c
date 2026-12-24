@@ -406,6 +406,13 @@ HRESULT WINAPI WbRoGetAgileReference(int options, REFIID riid, IUnknown* pUnk, I
     return S_OK;
 }
 
+/* CoreMessaging.dll shim (OBS 33 libobs-winrt.dll, WinUI/WinRT helpers) */
+HRESULT WINAPI WbCreateDispatcherQueueController(PVOID options, PVOID* dispatcherQueueController) {
+    (void)options;
+    if (dispatcherQueueController) *dispatcherQueueController = NULL;
+    return E_NOTIMPL;
+}
+
 HRESULT WINAPI WbRoGetActivationFactory(WB_HSTRING activatableClassId, REFIID iid, void** factory) {
     (void)iid;
     if (!factory) return E_POINTER;

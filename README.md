@@ -94,7 +94,7 @@ flowchart TD
 | :--- | :---: | :--- |
 | `wb_loader.dll` | **20 KB** | Early native `ntdll`-only core loader + Static-Import Fixup Engine |
 | `wb_ntdll.dll` / `wb_kernel.dll` / `wb_user.dll` / `wb_com_winrt.dll` / `wb_crypto_net.dll` / `wb_dx.dll` | **103–110 KB each** | Modular Win10/11 translation shims |
-| `win10_shims/*.dll` (`dxcore`, `d3d12`, `webauthn`, `icu`, `icuuc`, `xaudio2_9`) | **2.5–3.5 KB each** | Pure-forwarder Win10-only DLLs (prevent `0xC0000135`, incl. Qt6 `icuuc`) |
+| `win10_shims/*.dll` (`dxcore`, `d3d12` `@101/@102`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `xaudio2_9`) | **2.5–3.5 KB each** | Pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
 | `WinBridgeSetup.exe` | **313 KB** | 10-step fullscreen Liquid Glass Setup Wizard (`--silent-install` ready) |
 | `WinBridgeMgr.exe` | **379 KB** | Native Win32 TR/EN Manager & PE Scanner |
 | `winbridge-cli.exe` / `winbridge-run.exe` | **376 KB / 271 KB** | CLI Doctor, Scanner, Service Redirect & Portable Runner |

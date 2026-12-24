@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 0.5.0 LANGUAGES C CXX)
+project(WinBridge VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -131,7 +131,13 @@ function(wb_add_forwarder target_name dll_name target_dll)
         target_compile_options(${target_name} PRIVATE /GS-)
         set(FWD_OPTS /NODEFAULTLIB /ENTRY:WbFwdDllMain /SUBSYSTEM:WINDOWS)
         foreach(sym IN LISTS ARGN)
-            list(APPEND FWD_OPTS "/EXPORT:${sym}=${target_dll}.${sym}")
+            if(sym MATCHES "^([^,]+),(@[0-9]+)$")
+                set(sname "${CMAKE_MATCH_1}")
+                set(sord "${CMAKE_MATCH_2}")
+                list(APPEND FWD_OPTS "/EXPORT:${sname}=${target_dll}.${sname},${sord}")
+            else()
+                list(APPEND FWD_OPTS "/EXPORT:${sym}=${target_dll}.${sym}")
+            endif()
         endforeach()
         target_link_options(${target_name} PRIVATE ${FWD_OPTS})
     endif()
@@ -142,11 +148,14 @@ wb_add_forwarder(wb_fwd_dxcore    dxcore    wb_dx
     DXCoreCreateAdapterFactory
 )
 wb_add_forwarder(wb_fwd_d3d12     d3d12     wb_dx
-    D3D12CreateDevice
-    D3D12GetDebugInterface
+    "D3D12CreateDevice,@101"
+    "D3D12GetDebugInterface,@102"
     D3D12SerializeRootSignature
     D3D12SerializeVersionedRootSignature
     D3D12EnableExperimentalFeatures
+)
+wb_add_forwarder(wb_fwd_coremsg   CoreMessaging wb_com_winrt
+    CreateDispatcherQueueController
 )
 wb_add_forwarder(wb_fwd_webauthn  webauthn  wb_crypto_net
     WebAuthNGetApiVersionNumber

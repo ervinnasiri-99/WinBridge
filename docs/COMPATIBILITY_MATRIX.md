@@ -45,10 +45,10 @@
 
 ---
 
-## Diagnosed Next-Phase Progress (`v0.5.0` Breakthroughs on Real Windows 8.1 Pro)
+## Diagnosed Next-Phase Progress (`v0.6.0` Breakthroughs on Real Windows 8.1 Pro)
 
-1. **Google Chrome 159 (`2026`):** `Error 193` → `0xC0000139` → **loader wall broken!** `winbridge-cli patch-dlls` fixes `KERNEL32!DiscardVirtualMemory` in `chrome_elf.dll` & `chrome.dll` (`.wb_bak` backed). Chrome 159 now boots straight into `chrome.dll` (`chrome_browser_cloud_management_controller.cc`) and runs for 19s on real Win8.1 Pro before hitting a Chromium `0x80000003` breakpoint.
-2. **Microsoft Edge 159 (`2026`):** `Error 193` → `0xC0000139` → **loader wall broken!** Same fix on `msedge_elf.dll` & `msedge.dll`; boots straight into `msedge.dll` for 10.5s before `0x80000003`.
-3. **OBS Studio 33.0 (`Qt6`):** `0xC0000135` (`icuuc.dll` missing) → `0xC0000139` → **`0xC0000138`!** Added MIT-licensed `icuuc` converter shim + `icuuc.dll` forwarder (6th Win10 forwarder), `IsWow64Process2` in `wb_kernel.dll`, and `patch-dlls` support for `Qt6Core.dll`, `Qt6Gui.dll`, `Qt6Widgets.dll`, and `obs.dll`.
-4. **VS Code (Electron):** `Error 193` → **boots straight into Electron `BrowserMainLoop`** on real Win8.1 Pro; crashes later on GPU/Network child process launch (`error_code=63`).
+1. **OBS Studio 33.0 (`Qt6`):** `0xC0000135` → `0xC0000139` → `0xC0000138` → **100% loader-complete & taskbar-live (`obs64`, 15 MB WS)!** Fixed `d3d12.dll` ordinals `@101` (`D3D12CreateDevice`) & `@102` (`D3D12GetDebugInterface`) and added the 7th Win10 forwarder **`CoreMessaging.dll`** (`CreateDispatcherQueueController`). Main Qt window rendering is the final remaining step.
+2. **Google Chrome 159 (`2026`):** `Error 193` → `0xC0000139` → **boots inside `chrome.dll`** (`chrome_browser_cloud_management_controller.cc`) and runs 19s on real Win8.1 Pro before hitting a Chromium `0x80000003` breakpoint.
+3. **Microsoft Edge 159 (`2026`):** `Error 193` → `0xC0000139` → **boots inside `msedge.dll`** (10.5s) before hitting `0x80000003`.
+4. **VS Code (Electron):** `Error 193` → **boots into Electron `BrowserMainLoop`** on real Win8.1 Pro; crashes later on GPU/Network child process launch (`error_code=63`).
 5. **WezTerm & Alacritty / Paint.NET:** Next-phase targets (`AF_UNIX` + ConPTY, Mesa3D software GL 3.3, .NET 9 Direct2D 1.3).
