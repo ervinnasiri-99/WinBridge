@@ -164,6 +164,12 @@ HRESULT WINAPI WbDwmSetWindowAttribute(HWND hwnd, DWORD dwAttribute, LPCVOID pvA
     return hr;
 }
 
+/* Win10+ window arrangement query (required by Chromium 159 delay-load) */
+BOOL WINAPI WbIsWindowArranged(HWND hwnd) {
+    (void)hwnd;
+    return FALSE;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

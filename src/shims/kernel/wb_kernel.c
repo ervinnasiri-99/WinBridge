@@ -859,6 +859,26 @@ PVOID WINAPI WbResolveDelayLoadedAPI(
     return NULL;
 }
 
+/* Azure AD / Enterprise Claim stubs for Chromium 159 delay-load safety */
+HRESULT WINAPI WbNetGetAadJoinInformation(LPCWSTR pcszTenantId, PVOID* ppJoinInfo) {
+    (void)pcszTenantId;
+    if (ppJoinInfo) *ppJoinInfo = NULL;
+    return (HRESULT)0x80070002L; /* ERROR_FILE_NOT_FOUND — device not AAD-joined */
+}
+
+void WINAPI WbNetFreeAadJoinInformation(PVOID pJoinInfo) {
+    (void)pJoinInfo;
+}
+
+LONG WINAPI WbNCryptCreateClaim(HANDLE hSubjectKey, HANDLE hAuthorityKey, DWORD dwClaimType,
+                                PVOID pParameterList, PBYTE pbClaimBlob, DWORD cbClaimBlob,
+                                DWORD* pcbResult, DWORD dwFlags) {
+    (void)hSubjectKey; (void)hAuthorityKey; (void)dwClaimType; (void)pParameterList;
+    (void)pbClaimBlob; (void)cbClaimBlob; (void)dwFlags;
+    if (pcbResult) *pcbResult = 0;
+    return (LONG)0x80090027L; /* NTE_NOT_SUPPORTED */
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
