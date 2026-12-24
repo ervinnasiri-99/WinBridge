@@ -320,6 +320,106 @@ static void WbProbeKernelDriver(void) {
     }
 }
 
+static void WbWriteHexU64(char* dst, ULONG_PTR val) {
+    static const char kHex[] = "0123456789ABCDEF";
+    dst[0] = '0'; dst[1] = 'x';
+    for (int i = 0; i < 16; ++i) {
+        dst[2 + i] = kHex[(val >> ((15 - i) * 4)) & 0xF];
+    }
+    dst[18] = '\0';
+}
+
+/* Zero-CRT Vectored Exception Handler (active only when WB_TRACE=1)
+ * Logs exact crashing module + RVA + exception code to stderr for Win7/8.1 debugging! */
+static LONG WINAPI WbVehCrashTracer(PEXCEPTION_POINTERS ep) {
+    if (!ep || !ep->ExceptionRecord) return EXCEPTION_CONTINUE_SEARCH;
+    DWORD code = ep->ExceptionRecord->ExceptionCode;
+    if (code != 0x80000003u /* BREAKPOINT */ && code != 0xC0000005u /* ACCESS_VIOLATION */) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+    PVOID addr = ep->ExceptionRecord->ExceptionAddress;
+    ULONG_PTR faultAddr = (ULONG_PTR)addr;
+    ULONG_PTR rva = faultAddr;
+    char modA[64] = "unknown";
+
+    WB_PEB* peb = WbGetPeb();
+    if (peb && peb->Ldr) {
+        LIST_ENTRY* head = &peb->Ldr->InLoadOrderModuleList;
+        LIST_ENTRY* cur  = head->Flink;
+        while (cur && cur != head) {
+            WB_LDR_DATA_TABLE_ENTRY* e = CONTAINING_RECORD(cur, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
+            ULONG_PTR base = (ULONG_PTR)e->DllBase;
+            ULONG_PTR end  = base + (ULONG_PTR)e->SizeOfImage;
+            if (base && faultAddr >= base && faultAddr < end) {
+                rva = faultAddr - base;
+                if (e->BaseDllName.Buffer) {
+                    size_t i = 0;
+                    while (i + 1 < sizeof(modA) && e->BaseDllName.Buffer[i] != L'\0') {
+                        modA[i] = (char)(e->BaseDllName.Buffer[i] & 0x7F);
+                        ++i;
+                    }
+                    modA[i] = '\0';
+                }
+                break;
+            }
+            cur = cur->Flink;
+        }
+    }
+
+    char line[256];
+    char hCode[20], hRva[20];
+    WbWriteHexU64(hCode, (ULONG_PTR)code);
+    WbWriteHexU64(hRva, rva);
+    WbStrCopy(line, sizeof(line), "[WinBridge-VEH] exc=");
+    size_t pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, hCode + 10);
+    pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, " mod=");
+    pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, modA);
+    pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, " rva=");
+    pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, hRva);
+    pos = WbStrLen(line);
+    WbStrCopy(line + pos, sizeof(line) - pos, "\r\n");
+
+    HMODULE hK32 = WbFindLoadedModuleW(L"kernel32.dll");
+    if (hK32) {
+        typedef HANDLE (WINAPI *PFN_GetStdHandle)(DWORD);
+        typedef BOOL   (WINAPI *PFN_WriteFile)(HANDLE, LPCVOID, DWORD, LPDWORD, LPOVERLAPPED);
+        PFN_GetStdHandle pStd = (PFN_GetStdHandle)WbGetModuleExportA(hK32, "GetStdHandle");
+        PFN_WriteFile    pWr  = (PFN_WriteFile)WbGetModuleExportA(hK32, "WriteFile");
+        if (pStd && pWr) {
+            HANDLE hErr = pStd((DWORD)-12 /* STD_ERROR_HANDLE */);
+            if (hErr && hErr != INVALID_HANDLE_VALUE) {
+                DWORD bw = 0;
+                pWr(hErr, line, (DWORD)WbStrLen(line), &bw, NULL);
+            }
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void WbApplyPebVersionSpoof(void) {
+    if (g_WbTargetSpoofOs == WB_TARGET_NATIVE) return;
+    if (g_WbHostOs != WB_HOST_WIN7_SP1 && g_WbHostOs != WB_HOST_WIN81) return;
+    BYTE* peb = (BYTE*)WbGetPeb();
+    if (!peb) return;
+    DWORD maj = 10, min = 0;
+    USHORT bld = (g_WbTargetSpoofOs == WB_TARGET_WIN11_24H2) ? 26100 : 19045;
+#if defined(_M_X64) || defined(_M_AMD64)
+    *(DWORD*)(peb + 0x118)  = maj;
+    *(DWORD*)(peb + 0x11C)  = min;
+    *(USHORT*)(peb + 0x120) = bld;
+#else
+    *(DWORD*)(peb + 0xA4)   = maj;
+    *(DWORD*)(peb + 0xA8)   = min;
+    *(USHORT*)(peb + 0xAC)  = bld;
+#endif
+}
+
 WB_LOADER_API int __stdcall WbInitialize(void) {
     if (_InterlockedCompareExchange(&g_WbInitialized, 1, 0) != 0) {
         return 1;
@@ -328,7 +428,18 @@ WB_LOADER_API int __stdcall WbInitialize(void) {
     WbLogInit();
     WbProbeHostOs();
     WbProbeKernelDriver();
+    WbApplyPebVersionSpoof();
     WbInstallRuntimeHooks();
+
+    {
+        wchar_t traceEnv[8];
+        if (WbGetEnvVarW(WB_ENV_TRACE_W, traceEnv, 8) && traceEnv[0] == L'1') {
+            HMODULE hNtdll = WbFindLoadedModuleW(L"ntdll.dll");
+            typedef PVOID (WINAPI *PFN_RtlAddVeh)(ULONG, PVECTORED_EXCEPTION_HANDLER);
+            PFN_RtlAddVeh pAddVeh = hNtdll ? (PFN_RtlAddVeh)WbGetModuleExportA(hNtdll, "RtlAddVectoredExceptionHandler") : NULL;
+            if (pAddVeh) pAddVeh(1, WbVehCrashTracer);
+        }
+    }
 
     if (g_WbHostOs == WB_HOST_WIN7_SP1) {
         WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v0.3.1 by Ervin initialized — OS-Delta: NT 6.1 -> 6.3 -> 10.0");

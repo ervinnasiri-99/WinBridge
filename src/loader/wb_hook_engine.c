@@ -229,6 +229,8 @@ WB_LOADER_API void* __stdcall WbResolveShimProcA(const char* procName, uint32_t*
     return NULL;
 }
 
+static void WbHookSingleModule(HMODULE mod);
+
 /* ============================================================================
  * Live Hooked Win32 / NT Entry Points
  * ============================================================================ */
@@ -252,7 +254,14 @@ static HMODULE WINAPI WbHookedLoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile
         }
         g_HookReentrant = 0;
     }
-    return g_OrigLoadLibraryExW ? g_OrigLoadLibraryExW(lpLibFileName, hFile, dwFlags) : NULL;
+    HMODULE hLoaded = g_OrigLoadLibraryExW ? g_OrigLoadLibraryExW(lpLibFileName, hFile, dwFlags) : NULL;
+    if (hLoaded && !(dwFlags & (DONT_RESOLVE_DLL_REFERENCES | LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE))) {
+        if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+            WbHookSingleModule(hLoaded);
+            g_HookReentrant = 0;
+        }
+    }
+    return hLoaded;
 }
 
 static HMODULE WINAPI WbHookedLoadLibraryW(LPCWSTR lpLibFileName) {
@@ -273,9 +282,13 @@ static HMODULE WINAPI WbHookedLoadLibraryW(LPCWSTR lpLibFileName) {
         }
         g_HookReentrant = 0;
     }
-    if (g_OrigLoadLibraryW)   return g_OrigLoadLibraryW(lpLibFileName);
-    if (g_OrigLoadLibraryExW) return g_OrigLoadLibraryExW(lpLibFileName, NULL, 0);
-    return NULL;
+    HMODULE hLoaded = g_OrigLoadLibraryW ? g_OrigLoadLibraryW(lpLibFileName)
+                    : (g_OrigLoadLibraryExW ? g_OrigLoadLibraryExW(lpLibFileName, NULL, 0) : NULL);
+    if (hLoaded && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+        WbHookSingleModule(hLoaded);
+        g_HookReentrant = 0;
+    }
+    return hLoaded;
 }
 
 static HMODULE WINAPI WbHookedLoadLibraryA(LPCSTR lpLibFileName) {
@@ -297,7 +310,12 @@ static HMODULE WINAPI WbHookedLoadLibraryA(LPCSTR lpLibFileName) {
             g_HookReentrant = 0;
         }
     }
-    return g_OrigLoadLibraryA ? g_OrigLoadLibraryA(lpLibFileName) : NULL;
+    HMODULE hLoaded = g_OrigLoadLibraryA ? g_OrigLoadLibraryA(lpLibFileName) : NULL;
+    if (hLoaded && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+        WbHookSingleModule(hLoaded);
+        g_HookReentrant = 0;
+    }
+    return hLoaded;
 }
 
 static LONG WINAPI WbHookedRtlGetVersion(void* lpVersionInformation);
@@ -640,6 +658,41 @@ static PVOID WbResolveKernelExport(const char* name) {
     return fn;
 }
 
+static void WbHookSingleModule(HMODULE mod) {
+    if (!mod) return;
+    /* Always honor WbShouldSkipModuleForIatHook (skips System32, SysWOW64, WinSxS, wb_*, CRT, ntdll/k32) */
+    WB_PEB* peb = WbGetPeb();
+    if (!peb || !peb->Ldr) return;
+    LIST_ENTRY* head = &peb->Ldr->InLoadOrderModuleList;
+    LIST_ENTRY* cur  = head->Flink;
+    while (cur && cur != head) {
+        WB_LDR_DATA_TABLE_ENTRY* e = CONTAINING_RECORD(cur, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
+        if ((HMODULE)e->DllBase == mod) {
+            if (WbShouldSkipModuleForIatHook(e->FullDllName.Buffer, e->BaseDllName.Buffer)) return;
+            break;
+        }
+        cur = cur->Flink;
+    }
+    int hits = 0;
+    hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryW",       (void*)WbHookedLoadLibraryW,       (void**)&g_OrigLoadLibraryW);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryExW",     (void*)WbHookedLoadLibraryExW,     (void**)&g_OrigLoadLibraryExW);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryA",       (void*)WbHookedLoadLibraryA,       (void**)&g_OrigLoadLibraryA);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "GetProcAddress",     (void*)WbHookedGetProcAddress,     (void**)&g_OrigGetProcAddress);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualAlloc",       (void*)WbHookedVirtualAlloc,       (void**)&g_OrigVirtualAlloc);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualProtect",     (void*)WbHookedVirtualProtect,     (void**)&g_OrigVirtualProtect);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "CreateProcessW",     (void*)WbHookedCreateProcessW,     (void**)&g_OrigCreateProcessW);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExW",      (void*)WbHookedGetVersionExW,      NULL);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExA",      (void*)WbHookedGetVersionExA,      NULL);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersion",         (void*)WbHookedGetVersion,         NULL);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoW", (void*)WbHookedVerifyVersionInfoW, NULL);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoA", (void*)WbHookedVerifyVersionInfoA, NULL);
+    hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",      (void*)WbHookedRtlGetVersion,      NULL);
+    hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlVerifyVersionInfo",(void*)WbHookedRtlVerifyVersionInfo, NULL);
+    if (hits > 0) {
+        g_Stats.iat_modules_hooked++;
+    }
+}
+
 WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
     if (!g_OrigLoadLibraryW)   g_OrigLoadLibraryW   = (PFN_LoadLibraryW)WbResolveKernelExport("LoadLibraryW");
     if (!g_OrigLoadLibraryExW) g_OrigLoadLibraryExW = (PFN_LoadLibraryExW)WbResolveKernelExport("LoadLibraryExW");
@@ -652,36 +705,18 @@ WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
     WB_PEB* peb = WbGetPeb();
     if (!peb || !peb->Ldr) return 0;
 
-    uint32_t patchedNow = 0;
+    uint32_t before = g_Stats.iat_thunks_patched;
     LIST_ENTRY* head = &peb->Ldr->InLoadOrderModuleList;
     LIST_ENTRY* cur  = head->Flink;
     while (cur && cur != head) {
         WB_LDR_DATA_TABLE_ENTRY* entry = CONTAINING_RECORD(cur, WB_LDR_DATA_TABLE_ENTRY, InLoadOrderLinks);
         HMODULE mod = (HMODULE)entry->DllBase;
         if (mod && !WbShouldSkipModuleForIatHook(entry->FullDllName.Buffer, entry->BaseDllName.Buffer)) {
-            int hits = 0;
-            hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryW",   (void*)WbHookedLoadLibraryW,   (void**)&g_OrigLoadLibraryW);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryExW", (void*)WbHookedLoadLibraryExW, (void**)&g_OrigLoadLibraryExW);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryA",   (void*)WbHookedLoadLibraryA,   (void**)&g_OrigLoadLibraryA);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "GetProcAddress", (void*)WbHookedGetProcAddress, (void**)&g_OrigGetProcAddress);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualAlloc",   (void*)WbHookedVirtualAlloc,   (void**)&g_OrigVirtualAlloc);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualProtect", (void*)WbHookedVirtualProtect, (void**)&g_OrigVirtualProtect);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "CreateProcessW", (void*)WbHookedCreateProcessW, (void**)&g_OrigCreateProcessW);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExW",     (void*)WbHookedGetVersionExW,     NULL);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExA",     (void*)WbHookedGetVersionExA,     NULL);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersion",        (void*)WbHookedGetVersion,        NULL);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoW",(void*)WbHookedVerifyVersionInfoW,NULL);
-            hits += WbHookPatchIat(mod, "kernel32.dll", "VerifyVersionInfoA",(void*)WbHookedVerifyVersionInfoA,NULL);
-            hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlGetVersion",     (void*)WbHookedRtlGetVersion,     NULL);
-            hits += WbHookPatchIat(mod, "ntdll.dll",    "RtlVerifyVersionInfo",(void*)WbHookedRtlVerifyVersionInfo, NULL);
-            if (hits > 0) {
-                g_Stats.iat_modules_hooked++;
-                patchedNow += (uint32_t)hits;
-            }
+            WbHookSingleModule(mod);
         }
         cur = cur->Flink;
     }
-    return patchedNow;
+    return g_Stats.iat_thunks_patched - before;
 }
 
 WB_LOADER_API void __stdcall WbSetStrictLegacyMode(uint32_t strictHostOs) {
