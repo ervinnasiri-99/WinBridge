@@ -244,12 +244,24 @@ struct _WB_WINRT_OBJECT {
     wchar_t              className[128];
 };
 
+static const IID WB_IID_IInspectable       = { 0xAF86E2E0, 0xB12D, 0x4C6A, { 0x9C, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90 } };
+static const IID WB_IID_IActivationFactory = { 0x00000035, 0x0000, 0x0000, { 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
 static HRESULT STDMETHODCALLTYPE WbWinRt_QueryInterface(WB_WINRT_OBJECT* self, REFIID riid, void** ppv) {
     if (!ppv) return E_POINTER;
-    (void)riid;
-    InterlockedIncrement(&self->refCount);
-    *ppv = self;
-    return S_OK;
+    *ppv = NULL;
+    if (!riid) return E_INVALIDARG;
+    /* Only advertise interfaces whose vtable slots we actually implement!
+     * Blindly returning S_OK for IUISettings2/IUISettings3/etc. causes Chromium 159
+     * to call ActivateInstance as get_TextScaleFactor(double*) -> 0xC0000005. */
+    if (IsEqualIID(riid, &IID_IUnknown) ||
+        IsEqualIID(riid, &WB_IID_IInspectable) ||
+        IsEqualIID(riid, &WB_IID_IActivationFactory)) {
+        InterlockedIncrement(&self->refCount);
+        *ppv = self;
+        return S_OK;
+    }
+    return E_NOINTERFACE;
 }
 
 static ULONG STDMETHODCALLTYPE WbWinRt_AddRef(WB_WINRT_OBJECT* self) {

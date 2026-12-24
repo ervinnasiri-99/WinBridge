@@ -18,6 +18,7 @@ typedef LONG (__stdcall *PFN_LdrLoadDll)(PWSTR, PULONG, WB_UNICODE_STRING*, PVOI
 typedef HMODULE (WINAPI *PFN_LoadLibraryW)(LPCWSTR);
 typedef HMODULE (WINAPI *PFN_LoadLibraryExW)(LPCWSTR, HANDLE, DWORD);
 typedef HMODULE (WINAPI *PFN_LoadLibraryA)(LPCSTR);
+typedef HMODULE (WINAPI *PFN_LoadLibraryExA)(LPCSTR, HANDLE, DWORD);
 typedef FARPROC (WINAPI *PFN_GetProcAddress)(HMODULE, LPCSTR);
 typedef LPVOID  (WINAPI *PFN_VirtualAlloc)(LPVOID, SIZE_T, DWORD, DWORD);
 typedef BOOL    (WINAPI *PFN_VirtualProtect)(LPVOID, SIZE_T, DWORD, PDWORD);
@@ -39,6 +40,7 @@ static volatile long   g_HookReentrant = 0;
 static PFN_LoadLibraryW   g_OrigLoadLibraryW   = NULL;
 static PFN_LoadLibraryExW g_OrigLoadLibraryExW = NULL;
 static PFN_LoadLibraryA   g_OrigLoadLibraryA   = NULL;
+static PFN_LoadLibraryExA g_OrigLoadLibraryExA = NULL;
 static PFN_GetProcAddress g_OrigGetProcAddress = NULL;
 static PFN_VirtualAlloc   g_OrigVirtualAlloc   = NULL;
 static PFN_VirtualProtect      g_OrigVirtualProtect      = NULL;
@@ -209,6 +211,10 @@ static int WbMapDllToShimW(const wchar_t* dllName, wchar_t* outShim, uint32_t ou
         WbWcsCopy(outShim, outChars, L"wb_kernel.dll");
         return 1;
     }
+    if (WbWcsICmp(base, L"coremessaging.dll") == 0) {
+        WbWcsCopy(outShim, outChars, L"wb_com_winrt.dll");
+        return 1;
+    }
     if (WbWcsICmp(base, L"uiautomationcore.dll") == 0 || WbWcsICmp(base, L"shcore.dll") == 0) {
         if (g_WbHostOs == WB_HOST_WIN7_SP1 || g_WbStrictLegacyOs == WB_HOST_WIN7_SP1) {
             WbWcsCopy(outShim, outChars, L"wb_user.dll");
@@ -292,6 +298,40 @@ static HMODULE WINAPI WbHookedLoadLibraryW(LPCWSTR lpLibFileName) {
     if (hLoaded && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
         WbHookSingleModule(hLoaded);
         g_HookReentrant = 0;
+    }
+    return hLoaded;
+}
+
+static HMODULE WINAPI WbHookedLoadLibraryExA(LPCSTR lpLibFileName, HANDLE hFile, DWORD dwFlags) {
+    if (lpLibFileName) {
+        wchar_t wBuf[260];
+        size_t i = 0;
+        while (lpLibFileName[i] && i + 1 < 260) { wBuf[i] = (wchar_t)(unsigned char)lpLibFileName[i]; ++i; }
+        wBuf[i] = L'\0';
+        if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+            wchar_t redir[128];
+            if (WbMapDllToShimW(wBuf, redir, 128) && WbWcsNICmp(redir, L"wb_", 3) == 0) {
+                for (int idx = 0; idx < WB_SHIM_COUNT; ++idx) {
+                    if (WbWcsICmp(redir, kShimDllNames[idx]) == 0) {
+                        HMODULE h = WbLoadShimByIndex(idx);
+                        if (h) {
+                            g_Stats.dll_redirects++;
+                            WbLogEvent(WB_LOG_TRACE, "hook-ldr", "Redirected LoadLibraryExA (delay-load) to WinBridge shim");
+                            g_HookReentrant = 0;
+                            return h;
+                        }
+                    }
+                }
+            }
+            g_HookReentrant = 0;
+        }
+    }
+    HMODULE hLoaded = g_OrigLoadLibraryExA ? g_OrigLoadLibraryExA(lpLibFileName, hFile, dwFlags) : NULL;
+    if (hLoaded && !(dwFlags & (DONT_RESOLVE_DLL_REFERENCES | LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE))) {
+        if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+            WbHookSingleModule(hLoaded);
+            g_HookReentrant = 0;
+        }
     }
     return hLoaded;
 }
@@ -735,6 +775,7 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryW",       (void*)WbHookedLoadLibraryW,       (void**)&g_OrigLoadLibraryW);
     hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryExW",     (void*)WbHookedLoadLibraryExW,     (void**)&g_OrigLoadLibraryExW);
     hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryA",       (void*)WbHookedLoadLibraryA,       (void**)&g_OrigLoadLibraryA);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "LoadLibraryExA",     (void*)WbHookedLoadLibraryExA,     (void**)&g_OrigLoadLibraryExA);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GetProcAddress",     (void*)WbHookedGetProcAddress,     (void**)&g_OrigGetProcAddress);
     hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualAlloc",       (void*)WbHookedVirtualAlloc,       (void**)&g_OrigVirtualAlloc);
     hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualProtect",     (void*)WbHookedVirtualProtect,     (void**)&g_OrigVirtualProtect);
@@ -757,6 +798,7 @@ WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
     if (!g_OrigLoadLibraryW)   g_OrigLoadLibraryW   = (PFN_LoadLibraryW)WbResolveKernelExport("LoadLibraryW");
     if (!g_OrigLoadLibraryExW) g_OrigLoadLibraryExW = (PFN_LoadLibraryExW)WbResolveKernelExport("LoadLibraryExW");
     if (!g_OrigLoadLibraryA)   g_OrigLoadLibraryA   = (PFN_LoadLibraryA)WbResolveKernelExport("LoadLibraryA");
+    if (!g_OrigLoadLibraryExA) g_OrigLoadLibraryExA = (PFN_LoadLibraryExA)WbResolveKernelExport("LoadLibraryExA");
     if (!g_OrigGetProcAddress) g_OrigGetProcAddress = (PFN_GetProcAddress)WbResolveKernelExport("GetProcAddress");
     if (!g_OrigVirtualAlloc)   g_OrigVirtualAlloc   = (PFN_VirtualAlloc)WbResolveKernelExport("VirtualAlloc");
     if (!g_OrigVirtualProtect) g_OrigVirtualProtect = (PFN_VirtualProtect)WbResolveKernelExport("VirtualProtect");
