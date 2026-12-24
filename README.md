@@ -71,7 +71,7 @@ flowchart TD
 
 ## Real Field Test Results (Verified Live on Real Windows 8.1 Pro & Host)
 
-> **Full 21-App × 6-Combination (126 Live Tests) GUI Mega Matrix:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) (14/21 GUI apps opening live windows on real Windows 8.1 Pro, including **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**, with **zero-`System32` IFEO permanent mode** verified!).
+> **Full 21-App × 6-Combination (126 Live Tests) GUI Mega Matrix:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) (15/21 GUI apps opening live windows on real Windows 8.1 Pro, including **OBS Studio 33.0.3 (`Qt 6.11` + `CEF 150`)**, **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**, with **zero-`System32` IFEO permanent mode** verified!).
 
 | Target / Suite | Environment / Mode | Key Verification | Result |
 | :--- | :--- | :--- | :---: |

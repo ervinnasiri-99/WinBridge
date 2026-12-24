@@ -305,10 +305,21 @@ int wmain(int argc, wchar_t** argv) {
                     if (desc->Name == 0 && desc->FirstThunk == 0) break;
                     size_t nameOff = 0;
                     if (!RvaToOff(buf.size(), desc->Name, secs, fh->NumberOfSections, nameOff)) continue;
-                    const char* dllName = reinterpret_cast<const char*>(buf.data() + nameOff);
+                    char* dllNameMut = reinterpret_cast<char*>(buf.data() + nameOff);
+                    const char* dllName = dllNameMut;
+                    /* Exact 9-byte redirect: libobs-winrt.dll d3d11.dll -> wb_dx.dll */
+                    if (_stricmp(dllName, "d3d11.dll") == 0 &&
+                        path.find(L"libobs-winrt.dll") != std::wstring::npos) {
+                        std::cout << "  [REDIR] d3d11.dll -> wb_dx.dll (CreateDirect3D11DeviceFromDXGIDevice)\n";
+                        std::memcpy(dllNameMut, "wb_dx.dll", 9);
+                        changed = true;
+                        fixCount++;
+                        continue;
+                    }
                     if (_stricmp(dllName, "KERNEL32.dll") != 0 &&
                         _stricmp(dllName, "KERNELBASE.dll") != 0 &&
-                        _stricmp(dllName, "USER32.dll") != 0) continue;
+                        _stricmp(dllName, "USER32.dll") != 0 &&
+                        _stricmp(dllName, "UIAutomationCore.DLL") != 0) continue;
 
                     HMODULE hDll = LoadLibraryExA(dllName, nullptr, DONT_RESOLVE_DLL_REFERENCES);
                     if (!hDll) continue;
@@ -327,11 +338,20 @@ int wmain(int argc, wchar_t** argv) {
                         char* fn = reinterpret_cast<char*>(buf.data() + ibnOff + 2);
                         if (HostDllHasExport(hDll, fn)) continue;
                         const char* rep = nullptr;
-                        if (_stricmp(fn, "DiscardVirtualMemory") == 0)            rep = "GetLastError";
-                        else if (_stricmp(fn, "SetThreadDescription") == 0)       rep = "SetLastError";
-                        else if (_stricmp(fn, "IsWow64Process2") == 0)            rep = "IsWow64Process";
-                        else if (_stricmp(fn, "SystemParametersInfoForDpi") == 0) rep = "SystemParametersInfoW";
-                        else if (_stricmp(fn, "GetSystemMetricsForDpi") == 0)     rep = "GetSystemMetrics";
+                        if (_stricmp(fn, "DiscardVirtualMemory") == 0)                 rep = "GetLastError";
+                        else if (_stricmp(fn, "SetThreadDescription") == 0)            rep = "SetLastError";
+                        else if (_stricmp(fn, "IsWow64Process2") == 0)                 rep = "IsWow64Process";
+                        else if (_stricmp(fn, "SystemParametersInfoForDpi") == 0)      rep = "SystemParametersInfoW";
+                        else if (_stricmp(fn, "GetSystemMetricsForDpi") == 0)          rep = "GetSystemMetrics";
+                        else if (_stricmp(fn, "AdjustWindowRectExForDpi") == 0)        rep = "AdjustWindowRectEx";
+                        else if (_stricmp(fn, "GetDpiForWindow") == 0)                 rep = "GetActiveWindow";
+                        else if (_stricmp(fn, "SetProcessDpiAwarenessContext") == 0)   rep = "SetProcessDPIAware";
+                        else if (_stricmp(fn, "EnableNonClientDpiScaling") == 0)       rep = "IsWindowVisible";
+                        else if (_stricmp(fn, "IsValidDpiAwarenessContext") == 0)      rep = "IsWindowVisible";
+                        else if (_stricmp(fn, "AreDpiAwarenessContextsEqual") == 0)    rep = "IsWindowVisible";
+                        else if (_stricmp(fn, "GetWindowDpiAwarenessContext") == 0)    rep = "GetDesktopWindow";
+                        else if (_stricmp(fn, "GetThreadDpiAwarenessContext") == 0)    rep = "GetDesktopWindow";
+                        else if (_stricmp(fn, "UiaRaiseNotificationEvent") == 0)       rep = "UiaClientsAreListening";
                         if (rep && std::strlen(rep) <= std::strlen(fn)) {
                             std::cout << "  [FIX] " << dllName << "!" << fn << " -> " << rep << "\n";
                             std::memset(fn, 0, std::strlen(fn));
@@ -360,7 +380,8 @@ int wmain(int argc, wchar_t** argv) {
         int total = 0;
         const wchar_t* knownDlls[] = {
             L"chrome_elf.dll", L"chrome.dll", L"msedge_elf.dll", L"msedge.dll",
-            L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Widgets.dll", L"obs.dll"
+            L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Widgets.dll", L"obs.dll", L"libobs-winrt.dll",
+            L"qwindows.dll", L"libcef.dll"
         };
         std::vector<std::wstring> dirs = { targetDir };
         WIN32_FIND_DATAW fd = {};

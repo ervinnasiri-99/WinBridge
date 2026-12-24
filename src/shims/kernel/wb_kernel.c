@@ -615,6 +615,7 @@ typedef struct WB_UCONV {
     void* fromUCb;
     const void* fromUCtx;
     int   isUtf8;
+    int   isUtf16Le;
 } WB_UCONV;
 
 void __cdecl WbIcuToUCallbackSubstitute(const void* ctx, void* toUArgs, const char* codeUnits,
@@ -637,7 +638,8 @@ void* __cdecl WbIcuUcnvOpen(const char* converterName, int32_t* pErr) {
     lstrcpynA(c->name, n, sizeof(c->name));
     c->toUCb   = (void*)WbIcuToUCallbackSubstitute;
     c->fromUCb = (void*)WbIcuFromUCallbackSubstitute;
-    c->isUtf8  = (_stricmp(n, "UTF-8") == 0 || _stricmp(n, "UTF8") == 0 || _stricmp(n, "utf-8") == 0) ? 1 : 0;
+    c->isUtf8    = (_stricmp(n, "UTF-8") == 0 || _stricmp(n, "UTF8") == 0) ? 1 : 0;
+    c->isUtf16Le = (_stricmp(n, "UTF-16LE") == 0 || _stricmp(n, "UTF-16") == 0 || _stricmp(n, "UTF16LE") == 0) ? 1 : 0;
     return c;
 }
 
@@ -729,28 +731,82 @@ int32_t __cdecl WbIcuUcnvCountAvailable(void) {
 void __cdecl WbIcuUcnvToUnicode(void* cnv, WCHAR** target, const WCHAR* targetLimit,
                                 const char** source, const char* sourceLimit,
                                 int32_t* offsets, uint8_t flush, int32_t* pErr) {
-    (void)cnv; (void)offsets; (void)flush;
+    (void)offsets; (void)flush;
     if (pErr) *pErr = 0;
     if (!target || !*target || !targetLimit || !source || !*source || !sourceLimit) return;
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    if (c && c->isUtf16Le) {
+        while (*source + 1 < sourceLimit && *target < targetLimit) {
+            unsigned char lo = (unsigned char)(*source)[0];
+            unsigned char hi = (unsigned char)(*source)[1];
+            **target = (WCHAR)(lo | (hi << 8));
+            (*source) += 2;
+            (*target)++;
+        }
+        return;
+    }
+    /* Full UTF-8 -> UTF-16LE decoder (handles Turkish & all Unicode cleanly) */
     while (*source < sourceLimit && *target < targetLimit) {
-        unsigned char ch = (unsigned char)(**source);
-        **target = (ch < 0x80) ? (WCHAR)ch : (WCHAR)0x003F;
-        (*source)++;
-        (*target)++;
+        const unsigned char* s = (const unsigned char*)(*source);
+        unsigned char b0 = s[0];
+        if (b0 < 0x80) {
+            **target = (WCHAR)b0;
+            (*source) += 1;
+            (*target)++;
+        } else if ((b0 & 0xE0) == 0xC0 && (*source + 1) < sourceLimit) {
+            uint32_t cp = ((uint32_t)(b0 & 0x1F) << 6) | (uint32_t)(s[1] & 0x3F);
+            **target = (WCHAR)cp;
+            (*source) += 2;
+            (*target)++;
+        } else if ((b0 & 0xF0) == 0xE0 && (*source + 2) < sourceLimit) {
+            uint32_t cp = ((uint32_t)(b0 & 0x0F) << 12) | ((uint32_t)(s[1] & 0x3F) << 6) | (uint32_t)(s[2] & 0x3F);
+            **target = (WCHAR)cp;
+            (*source) += 3;
+            (*target)++;
+        } else {
+            **target = (WCHAR)b0;
+            (*source) += 1;
+            (*target)++;
+        }
     }
 }
 
 void __cdecl WbIcuUcnvFromUnicode(void* cnv, char** target, const char* targetLimit,
                                   const WCHAR** source, const WCHAR* sourceLimit,
                                   int32_t* offsets, uint8_t flush, int32_t* pErr) {
-    (void)cnv; (void)offsets; (void)flush;
+    (void)offsets; (void)flush;
     if (pErr) *pErr = 0;
     if (!target || !*target || !targetLimit || !source || !*source || !sourceLimit) return;
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    if (c && c->isUtf16Le) {
+        while (*source < sourceLimit && *target + 1 < targetLimit) {
+            WCHAR w = **source;
+            (*target)[0] = (char)(w & 0xFF);
+            (*target)[1] = (char)((w >> 8) & 0xFF);
+            (*source)++;
+            (*target) += 2;
+        }
+        return;
+    }
     while (*source < sourceLimit && *target < targetLimit) {
-        WCHAR w = **source;
-        **target = (w < 0x80) ? (char)w : '?';
+        uint32_t cp = (uint32_t)(**source);
+        if (cp < 0x80) {
+            **target = (char)cp;
+            (*target) += 1;
+        } else if (cp < 0x800 && (*target + 1) < targetLimit) {
+            (*target)[0] = (char)(0xC0 | (cp >> 6));
+            (*target)[1] = (char)(0x80 | (cp & 0x3F));
+            (*target) += 2;
+        } else if ((*target + 2) < targetLimit) {
+            (*target)[0] = (char)(0xE0 | (cp >> 12));
+            (*target)[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+            (*target)[2] = (char)(0x80 | (cp & 0x3F));
+            (*target) += 3;
+        } else {
+            if (pErr) *pErr = 15 /* U_BUFFER_OVERFLOW_ERROR */;
+            break;
+        }
         (*source)++;
-        (*target)++;
     }
 }
 

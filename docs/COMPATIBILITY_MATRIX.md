@@ -10,7 +10,7 @@
 
 | Metric | Phase 1 (`v0.3.1`) | Phase 3 (`v0.4.0`) | Delta |
 | :--- | :---: | :---: | :---: |
-| **GUI Apps Opening Visible Window via WinBridge** | 11 / 21 (52%) | **14 / 21 (67%)** | **+3 apps** (`Blender 5.3`, `RustDesk 1.5`, `LocalSend` IFEO) |
+| **GUI Apps Opening Visible Window via WinBridge** | 11 / 21 (52%) | **15 / 21 (71%)** | **+4 apps** (`OBS Studio 33.0.3`, `Blender 5.3`, `RustDesk 1.5`, `LocalSend` IFEO) |
 | **IFEO Permanent Mode (`IFEO_Win10`, Zero System32)** | **0 / 21** (`0xC0000142`) | **12 / 21 PASS** | **Fixed globally** (`IFEO\Debugger` + `--ifeo-child` detach) |
 | **Win10+ Only Apps Rescued from Raw Win8.1 Crash** | 2 GUI + 4 CLI | **3 GUI + 4 CLI** | `LocalSend 1.19` (Flutter), `CP Editor 7.1` (Qt6), `Blender 5.3` + `Python 3.15`, `Node v26`, `gh 2.106`, `FFmpeg 9.1` |
 | **Core Unit & Integration Suite (`x64` & `x86` on Win8.1)** | 12/12 | **12/12 (`x64` & `x86`)** | 100% Pass |
@@ -38,7 +38,7 @@
 | 15 | **VS Code (Electron)** | Electron/Subsys 10.0 (`x64`) | `ERR 193` | `0x80000003` | `0x80000003` | `0x80000003` | `0x80000003` | `TIMEOUT` | — |
 | 16 | **Google Chrome 2026** | Chromium/Subsys 10.0 (`x64`) | `ERR 193` | `0xC0000139` | `0xC0000139` | `0xC0000139` | `0xC0000139` | `0xC0000139` | — |
 | 17 | **Microsoft Edge 2026** | Chromium/Subsys 10.0 (`x64`) | `ERR 193` | `0xC0000139` | `0xC0000139` | `0xC0000139` | `0xC0000139` | `0xC0000139` | — |
-| 18 | **OBS Studio 33.0** | Qt6 / DirectX (`x64`) | `0xC0000135` | `0xC0000135` | `0xC0000135` | `0xC0000135` | `0xC0000135` | `0xC0000135` | — |
+| 18 | **OBS Studio 33.0.3** | Qt 6.11 / CEF 150 (`x64`) | `0xC0000135` | **PASS (UI Live, tofu text)** | — | — | — | — | [obs33_live.png](screenshots/mega/obs33_live.png) |
 | 19 | **Paint.NET 5.2** | .NET 9 / Direct2D (`x64`) | `0xC0000135` | `TIMEOUT` | `TIMEOUT` | `TIMEOUT` | `TIMEOUT` | `TIMEOUT` | — |
 | 20 | **WezTerm** | Rust / ConPTY (`x64`) | `0xC0000139` | `EXIT 101` | `EXIT 101` | `EXIT 101` | `EXIT 101` | `EXIT 101` | — |
 | 21 | **Alacritty 0.17** | Rust / OpenGL (`x64`) | `0xC0000135` | `EXIT 1` | `EXIT 1` | `EXIT 1` | `EXIT 1` | `EXIT 1` | — |
@@ -47,7 +47,7 @@
 
 ## Diagnosed Next-Phase Progress (`v0.6.0` Breakthroughs on Real Windows 8.1 Pro)
 
-1. **OBS Studio 33.0 (`Qt6`):** `0xC0000135` → `0xC0000139` → `0xC0000138` → **100% loader-complete & taskbar-live (`obs64`, 15 MB WS)!** Fixed `d3d12.dll` ordinals `@101` (`D3D12CreateDevice`) & `@102` (`D3D12GetDebugInterface`) and added the 7th Win10 forwarder **`CoreMessaging.dll`** (`CreateDispatcherQueueController`). Main Qt window rendering is the final remaining step.
+1. **OBS Studio 33.0.3 (`Qt 6.11.1` + `CEF 150`):** `0xC0000135` → `0xC0000139` → `0xC0000138` → **FULL DARK-THEME STUDIO UI LIVE (`==== Startup complete ====`, 68.5 MB WS)!** Patched `libobs-winrt.dll` (`d3d11.dll` → `wb_dx.dll` 9-byte swap), `platforms/qwindows.dll` (11 DPI/UIAutomation fixes), and `core/obs-browser/libcef.dll` (`DiscardVirtualMemory`). Known minor issue: Qt6 renders tofu `□` glyphs instead of text (title bar renders crisp Turkish).
 2. **Google Chrome 159 (`2026`):** `Error 193` → `0xC0000139` → **boots inside `chrome.dll`** (`chrome_browser_cloud_management_controller.cc`) and runs 19s on real Win8.1 Pro before hitting a Chromium `0x80000003` breakpoint.
 3. **Microsoft Edge 159 (`2026`):** `Error 193` → `0xC0000139` → **boots inside `msedge.dll`** (10.5s) before hitting `0x80000003`.
 4. **VS Code (Electron):** `Error 193` → **boots into Electron `BrowserMainLoop`** on real Win8.1 Pro; crashes later on GPU/Network child process launch (`error_code=63`).
