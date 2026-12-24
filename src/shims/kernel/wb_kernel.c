@@ -590,6 +590,171 @@ const char* __cdecl WbIcuGetDefaultConverter(void) {
 }
 
 /* ============================================================================
+ * 7b. IsWow64Process2 (Windows 10 1511+ — required by OBS Studio 33.0 obs.dll)
+ * ============================================================================ */
+BOOL WINAPI WbIsWow64Process2(HANDLE hProcess, USHORT* pProcessMachine, USHORT* pNativeMachine) {
+    BOOL isWow64 = FALSE;
+    if (!IsWow64Process(hProcess, &isWow64)) return FALSE;
+#if defined(_WIN64)
+    if (pNativeMachine)  *pNativeMachine  = IMAGE_FILE_MACHINE_AMD64;
+    if (pProcessMachine) *pProcessMachine = isWow64 ? IMAGE_FILE_MACHINE_I386 : IMAGE_FILE_MACHINE_UNKNOWN;
+#else
+    if (pNativeMachine)  *pNativeMachine  = isWow64 ? IMAGE_FILE_MACHINE_AMD64 : IMAGE_FILE_MACHINE_I386;
+    if (pProcessMachine) *pProcessMachine = isWow64 ? IMAGE_FILE_MACHINE_I386 : IMAGE_FILE_MACHINE_UNKNOWN;
+#endif
+    return TRUE;
+}
+
+/* ============================================================================
+ * 7c. Minimal MIT ICU Converter Shim (icuuc.dll — unblocks Qt6Core.dll / OBS 33)
+ * ============================================================================ */
+typedef struct WB_UCONV {
+    char  name[32];
+    void* toUCb;
+    const void* toUCtx;
+    void* fromUCb;
+    const void* fromUCtx;
+    int   isUtf8;
+} WB_UCONV;
+
+void __cdecl WbIcuToUCallbackSubstitute(const void* ctx, void* toUArgs, const char* codeUnits,
+                                        int32_t len, int32_t reason, int32_t* pErr) {
+    (void)ctx; (void)toUArgs; (void)codeUnits; (void)len; (void)reason;
+    if (pErr) *pErr = 0;
+}
+
+void __cdecl WbIcuFromUCallbackSubstitute(const void* ctx, void* fromUArgs, const WCHAR* codeUnits,
+                                          int32_t len, int32_t cp, int32_t reason, int32_t* pErr) {
+    (void)ctx; (void)fromUArgs; (void)codeUnits; (void)len; (void)cp; (void)reason;
+    if (pErr) *pErr = 0;
+}
+
+void* __cdecl WbIcuUcnvOpen(const char* converterName, int32_t* pErr) {
+    if (pErr) *pErr = 0;
+    WB_UCONV* c = (WB_UCONV*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WB_UCONV));
+    if (!c) { if (pErr) *pErr = 7 /* U_MEMORY_ALLOCATION_ERROR */; return NULL; }
+    const char* n = (converterName && converterName[0]) ? converterName : "UTF-8";
+    lstrcpynA(c->name, n, sizeof(c->name));
+    c->toUCb   = (void*)WbIcuToUCallbackSubstitute;
+    c->fromUCb = (void*)WbIcuFromUCallbackSubstitute;
+    c->isUtf8  = (_stricmp(n, "UTF-8") == 0 || _stricmp(n, "UTF8") == 0 || _stricmp(n, "utf-8") == 0) ? 1 : 0;
+    return c;
+}
+
+void __cdecl WbIcuUcnvClose(void* cnv) {
+    if (cnv) HeapFree(GetProcessHeap(), 0, cnv);
+}
+
+void __cdecl WbIcuUcnvReset(void* cnv) {
+    (void)cnv;
+}
+
+int8_t __cdecl WbIcuUcnvGetMaxCharSize(const void* cnv) {
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    return (c && !c->isUtf8) ? 2 : 4;
+}
+
+const char* __cdecl WbIcuUcnvGetName(const void* cnv, int32_t* pErr) {
+    if (pErr) *pErr = 0;
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    return c ? c->name : "UTF-8";
+}
+
+void __cdecl WbIcuUcnvGetToUCallBack(const void* cnv, void** action, const void** context) {
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    if (action)  *action  = c ? c->toUCb : (void*)WbIcuToUCallbackSubstitute;
+    if (context) *context = c ? c->toUCtx : NULL;
+}
+
+void __cdecl WbIcuUcnvGetFromUCallBack(const void* cnv, void** action, const void** context) {
+    const WB_UCONV* c = (const WB_UCONV*)cnv;
+    if (action)  *action  = c ? c->fromUCb : (void*)WbIcuFromUCallbackSubstitute;
+    if (context) *context = c ? c->fromUCtx : NULL;
+}
+
+void __cdecl WbIcuUcnvSetToUCallBack(void* cnv, void* newAction, const void* newCtx,
+                                     void** oldAction, const void** oldCtx, int32_t* pErr) {
+    WB_UCONV* c = (WB_UCONV*)cnv;
+    if (pErr) *pErr = 0;
+    if (oldAction) *oldAction = c ? c->toUCb : NULL;
+    if (oldCtx)    *oldCtx    = c ? c->toUCtx : NULL;
+    if (c) { c->toUCb = newAction; c->toUCtx = newCtx; }
+}
+
+void __cdecl WbIcuUcnvSetFromUCallBack(void* cnv, void* newAction, const void* newCtx,
+                                       void** oldAction, const void** oldCtx, int32_t* pErr) {
+    WB_UCONV* c = (WB_UCONV*)cnv;
+    if (pErr) *pErr = 0;
+    if (oldAction) *oldAction = c ? c->fromUCb : NULL;
+    if (oldCtx)    *oldCtx    = c ? c->fromUCtx : NULL;
+    if (c) { c->fromUCb = newAction; c->fromUCtx = newCtx; }
+}
+
+void __cdecl WbIcuUcnvCbToUWriteUChars(void* args, const WCHAR* source, int32_t length,
+                                       int32_t offsetIndex, int32_t* pErr) {
+    (void)args; (void)source; (void)length; (void)offsetIndex;
+    if (pErr) *pErr = 0;
+}
+
+void __cdecl WbIcuUcnvCbFromUWriteUChars(void* args, const WCHAR* source, int32_t length,
+                                         int32_t offsetIndex, int32_t* pErr) {
+    (void)args; (void)source; (void)length; (void)offsetIndex;
+    if (pErr) *pErr = 0;
+}
+
+int32_t __cdecl WbIcuUcnvToUCountPending(const void* cnv, int32_t* pErr) {
+    (void)cnv; if (pErr) *pErr = 0; return 0;
+}
+
+int32_t __cdecl WbIcuUcnvFromUCountPending(const void* cnv, int32_t* pErr) {
+    (void)cnv; if (pErr) *pErr = 0; return 0;
+}
+
+const char* __cdecl WbIcuUcnvGetStandardName(const char* name, const char* standard, int32_t* pErr) {
+    (void)standard;
+    if (pErr) *pErr = 0;
+    return name ? name : "UTF-8";
+}
+
+const char* __cdecl WbIcuUcnvGetAvailableName(int32_t n) {
+    static const char* const kNames[] = { "UTF-8", "ISO-8859-1", "US-ASCII", "UTF-16LE" };
+    if (n < 0 || n >= 4) return NULL;
+    return kNames[n];
+}
+
+int32_t __cdecl WbIcuUcnvCountAvailable(void) {
+    return 4;
+}
+
+void __cdecl WbIcuUcnvToUnicode(void* cnv, WCHAR** target, const WCHAR* targetLimit,
+                                const char** source, const char* sourceLimit,
+                                int32_t* offsets, uint8_t flush, int32_t* pErr) {
+    (void)cnv; (void)offsets; (void)flush;
+    if (pErr) *pErr = 0;
+    if (!target || !*target || !targetLimit || !source || !*source || !sourceLimit) return;
+    while (*source < sourceLimit && *target < targetLimit) {
+        unsigned char ch = (unsigned char)(**source);
+        **target = (ch < 0x80) ? (WCHAR)ch : (WCHAR)0x003F;
+        (*source)++;
+        (*target)++;
+    }
+}
+
+void __cdecl WbIcuUcnvFromUnicode(void* cnv, char** target, const char* targetLimit,
+                                  const WCHAR** source, const WCHAR* sourceLimit,
+                                  int32_t* offsets, uint8_t flush, int32_t* pErr) {
+    (void)cnv; (void)offsets; (void)flush;
+    if (pErr) *pErr = 0;
+    if (!target || !*target || !targetLimit || !source || !*source || !sourceLimit) return;
+    while (*source < sourceLimit && *target < targetLimit) {
+        WCHAR w = **source;
+        **target = (w < 0x80) ? (char)w : '?';
+        (*source)++;
+        (*target)++;
+    }
+}
+
+/* ============================================================================
  * 8. v0.2 Benchmark-Driven Shims: ETW EventSetInformation, MDM PolicyManager, DelayLoad
  * ============================================================================ */
 ULONG WINAPI WbEventSetInformation(

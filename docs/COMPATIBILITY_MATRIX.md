@@ -45,10 +45,10 @@
 
 ---
 
-## Diagnosed Next-Phase Blockers (Transparent Roadmap for `v0.5.0`)
+## Diagnosed Next-Phase Progress (`v0.5.0` Breakthroughs on Real Windows 8.1 Pro)
 
-1. **Google Chrome 2026 & Microsoft Edge 2026 (`0xC0000139`):** Subsystem 10.0 bypass succeeds (no longer `Error 193`), but `chrome.dll` / `chrome_elf.dll` (dynamically loaded by `chrome.exe`) statically imports Win10-only exports. Next step: extend Static-Import Fixup to child/sibling DLLs (`chrome_elf.dll`, `chrome.dll`).
-2. **VS Code / Electron (`0x80000003`):** Bypassed Subsystem 10.0 `Error 193` and booted Electron main process, then hit a Chromium `CHECK()` breakpoint (likely DirectWrite / Chromium sandbox / Win10 `SetProcessMitigationPolicy`).
-3. **OBS Studio 33.0 (`0xC0000135`):** `Qt6Core.dll` statically imports `icuuc.dll` (`ucnv_open`, `ucnv_close`, `ucnv_reset`, `UCNV_TO_U_CALLBACK_SUBSTITUTE`). Next step: add open-source ICU `icuuc.dll` / `icuin.dll` bridge.
-4. **WezTerm & Alacritty (`ConPTY` / OpenGL 3.3):** WezTerm bypassed `0xC0000139`, then panicked on `AF_UNIX` socket (`os error 10047`) + ConPTY probe inside a Rust static binary; Alacritty exited `1` on Windows 8.1 Hyper-V GDI OpenGL 1.1 (needs Mesa3D `opengl32.dll` software GL 3.3+).
-5. **Paint.NET 5.2 (.NET 9):** Bypassed `0xC0000135`, then timed out during .NET 9 CoreCLR / Direct2D 1.3 initialization.
+1. **Google Chrome 159 (`2026`):** `Error 193` → `0xC0000139` → **loader wall broken!** `winbridge-cli patch-dlls` fixes `KERNEL32!DiscardVirtualMemory` in `chrome_elf.dll` & `chrome.dll` (`.wb_bak` backed). Chrome 159 now boots straight into `chrome.dll` (`chrome_browser_cloud_management_controller.cc`) and runs for 19s on real Win8.1 Pro before hitting a Chromium `0x80000003` breakpoint.
+2. **Microsoft Edge 159 (`2026`):** `Error 193` → `0xC0000139` → **loader wall broken!** Same fix on `msedge_elf.dll` & `msedge.dll`; boots straight into `msedge.dll` for 10.5s before `0x80000003`.
+3. **OBS Studio 33.0 (`Qt6`):** `0xC0000135` (`icuuc.dll` missing) → `0xC0000139` → **`0xC0000138`!** Added MIT-licensed `icuuc` converter shim + `icuuc.dll` forwarder (6th Win10 forwarder), `IsWow64Process2` in `wb_kernel.dll`, and `patch-dlls` support for `Qt6Core.dll`, `Qt6Gui.dll`, `Qt6Widgets.dll`, and `obs.dll`.
+4. **VS Code (Electron):** `Error 193` → **boots straight into Electron `BrowserMainLoop`** on real Win8.1 Pro; crashes later on GPU/Network child process launch (`error_code=63`).
+5. **WezTerm & Alacritty / Paint.NET:** Next-phase targets (`AF_UNIX` + ConPTY, Mesa3D software GL 3.3, .NET 9 Direct2D 1.3).

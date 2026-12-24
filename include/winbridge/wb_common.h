@@ -15,8 +15,8 @@ extern "C" {
 #define WINBRIDGE_NAME_W        L"WinBridge"
 #define WINBRIDGE_AUTHOR_A      "Ervin"
 #define WINBRIDGE_AUTHOR_W      L"Ervin"
-#define WINBRIDGE_VERSION_STR_A "0.4.0"
-#define WINBRIDGE_VERSION_STR_W L"0.4.0"
+#define WINBRIDGE_VERSION_STR_A "0.5.0"
+#define WINBRIDGE_VERSION_STR_W L"0.5.0"
 #define WINBRIDGE_BUILD_YEAR    2026
 
 /* Host Operating System classification */

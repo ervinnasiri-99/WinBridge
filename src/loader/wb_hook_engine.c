@@ -528,9 +528,9 @@ static BOOL WINAPI WbHookedCreateProcessW(
                 }
                 pVFree(lpProcessInformation->hProcess, rem, 0, MEM_RELEASE);
             }
-            if (!callerWantedSuspended) {
-                pResume(lpProcessInformation->hThread);
-            }
+        }
+        if (!callerWantedSuspended && pResume) {
+            pResume(lpProcessInformation->hThread);
         }
     }
     return TRUE;

@@ -5,8 +5,10 @@
 
 #include <windows.h>
 #include <iostream>
+#include <fstream>
 #include <string>
 #include <vector>
+#include <cstring>
 
 #include "winbridge/wb_common.h"
 #include "winbridge/wb_certs.h"
@@ -26,7 +28,8 @@ static void PrintHelp() {
         << L"  list                                 List configured WinBridge app profiles\n"
         << L"  certs [status|sync]                  Audit or sync 2026 pinned Root CAs & Schannel TLS 1.2\n"
         << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n"
-        << L"  service-redirect <dir>               Deploy local WinBridge shims for Windows Services / Launchers\n";
+        << L"  service-redirect <dir>               Deploy local WinBridge shims for Windows Services / Launchers\n"
+        << L"  patch-dlls <dir> [--restore]         Opt-in .wb_bak-backed fixup for sibling DLLs (chrome.dll, Qt6Core.dll)\n";
 }
 
 static int CmdDoctor() {
@@ -199,7 +202,7 @@ int wmain(int argc, wchar_t** argv) {
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) copied++;
         }
         const wchar_t* fwds[] = {
-            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"xaudio2_9.dll"
+            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll", L"xaudio2_9.dll"
         };
         int fwdCopied = 0;
         for (const wchar_t* f : fwds) {
@@ -208,8 +211,179 @@ int wmain(int argc, wchar_t** argv) {
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
         }
         std::wcout << L"Service Redirect deployed " << copied << L"/7 core shims + "
-                   << fwdCopied << L"/5 Win10 forwarders to " << dstDir << L"\n";
+                   << fwdCopied << L"/6 Win10 forwarders to " << dstDir << L"\n";
         return (copied > 0) ? 0 : 1;
+    } else if (cmd == L"patch-dlls" && argc >= 3) {
+        std::wstring targetDir = argv[2];
+        bool restore = (argc >= 4 && std::wstring(argv[3]) == L"--restore");
+        auto RvaToOff = [](size_t fileSize, uint32_t rva, const IMAGE_SECTION_HEADER* secs, uint16_t n, size_t& outOff) -> bool {
+            for (uint16_t i = 0; i < n; ++i) {
+                uint32_t vs = secs[i].Misc.VirtualSize ? secs[i].Misc.VirtualSize : secs[i].SizeOfRawData;
+                if (rva >= secs[i].VirtualAddress && rva < secs[i].VirtualAddress + vs) {
+                    size_t off = (size_t)secs[i].PointerToRawData + (rva - secs[i].VirtualAddress);
+                    if (off < fileSize) { outOff = off; return true; }
+                }
+            }
+            return false;
+        };
+
+        auto HostDllHasExport = [](HMODULE hMod, const char* funcName) -> bool {
+            if (!hMod || !funcName) return false;
+            const auto* base = reinterpret_cast<const uint8_t*>(hMod);
+            const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
+            if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
+            DWORD expRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+            if (!expRva) return false;
+            const auto* exp = reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(base + expRva);
+            const auto* names = reinterpret_cast<const DWORD*>(base + exp->AddressOfNames);
+            for (DWORD i = 0; i < exp->NumberOfNames; ++i) {
+                const char* cur = reinterpret_cast<const char*>(base + names[i]);
+                if (std::strcmp(cur, funcName) == 0) return true;
+            }
+            return false;
+        };
+
+        auto PatchSingleDll = [&](const std::wstring& path) -> int {
+            std::wstring bak = path + L".wb_bak";
+            if (restore) {
+                if (GetFileAttributesW(bak.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    CopyFileW(bak.c_str(), path.c_str(), FALSE);
+                    DeleteFileW(bak.c_str());
+                    std::wcout << L"[RESTORED] " << path << L"\n";
+                    return 1;
+                }
+                return 0;
+            }
+            std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+            if (!ifs) return 0;
+            auto sz = ifs.tellg();
+            if (sz < 512) return 0;
+            ifs.seekg(0);
+            std::vector<uint8_t> buf((size_t)sz);
+            if (!ifs.read(reinterpret_cast<char*>(buf.data()), sz)) return 0;
+            ifs.close();
+
+            auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(buf.data());
+            if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
+            size_t ntOff = (size_t)dos->e_lfanew;
+            if (ntOff + 4 + sizeof(IMAGE_FILE_HEADER) + 64 > buf.size()) return 0;
+            if (*reinterpret_cast<uint32_t*>(buf.data() + ntOff) != IMAGE_NT_SIGNATURE) return 0;
+            auto* fh = reinterpret_cast<IMAGE_FILE_HEADER*>(buf.data() + ntOff + 4);
+            size_t optOff = ntOff + 4 + sizeof(IMAGE_FILE_HEADER);
+            uint16_t magic = *reinterpret_cast<uint16_t*>(buf.data() + optOff);
+            bool is64 = (magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC);
+            if (!is64 && magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) return 0;
+
+            bool changed = false;
+            uint32_t impRva = 0;
+            if (is64) {
+                auto* opt = reinterpret_cast<IMAGE_OPTIONAL_HEADER64*>(buf.data() + optOff);
+                if (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1)) {
+                    opt->MajorOperatingSystemVersion = 6; opt->MinorOperatingSystemVersion = 1;
+                    opt->MajorSubsystemVersion = 6;       opt->MinorSubsystemVersion = 1;
+                    changed = true;
+                }
+                impRva = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+            } else {
+                auto* opt = reinterpret_cast<IMAGE_OPTIONAL_HEADER32*>(buf.data() + optOff);
+                if (opt->MajorSubsystemVersion > 6 || (opt->MajorSubsystemVersion == 6 && opt->MinorSubsystemVersion > 1)) {
+                    opt->MajorOperatingSystemVersion = 6; opt->MinorOperatingSystemVersion = 1;
+                    opt->MajorSubsystemVersion = 6;       opt->MinorSubsystemVersion = 1;
+                    changed = true;
+                }
+                impRva = opt->DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+            }
+
+            auto* secs = reinterpret_cast<IMAGE_SECTION_HEADER*>(buf.data() + optOff + fh->SizeOfOptionalHeader);
+            size_t impOff = 0;
+            int fixCount = 0;
+            if (impRva && RvaToOff(buf.size(), impRva, secs, fh->NumberOfSections, impOff)) {
+                for (size_t dIdx = 0; impOff + (dIdx + 1) * sizeof(IMAGE_IMPORT_DESCRIPTOR) <= buf.size(); ++dIdx) {
+                    auto* desc = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(buf.data() + impOff + dIdx * sizeof(IMAGE_IMPORT_DESCRIPTOR));
+                    if (desc->Name == 0 && desc->FirstThunk == 0) break;
+                    size_t nameOff = 0;
+                    if (!RvaToOff(buf.size(), desc->Name, secs, fh->NumberOfSections, nameOff)) continue;
+                    const char* dllName = reinterpret_cast<const char*>(buf.data() + nameOff);
+                    if (_stricmp(dllName, "KERNEL32.dll") != 0 &&
+                        _stricmp(dllName, "KERNELBASE.dll") != 0 &&
+                        _stricmp(dllName, "USER32.dll") != 0) continue;
+
+                    HMODULE hDll = LoadLibraryExA(dllName, nullptr, DONT_RESOLVE_DLL_REFERENCES);
+                    if (!hDll) continue;
+                    uint32_t oftRva = desc->OriginalFirstThunk ? desc->OriginalFirstThunk : desc->FirstThunk;
+                    size_t oftOff = 0;
+                    if (!RvaToOff(buf.size(), oftRva, secs, fh->NumberOfSections, oftOff)) { FreeLibrary(hDll); continue; }
+                    size_t ptrSz = is64 ? 8 : 4;
+                    for (size_t tIdx = 0; oftOff + (tIdx + 1) * ptrSz <= buf.size(); ++tIdx) {
+                        uint64_t tv = is64 ? *reinterpret_cast<uint64_t*>(buf.data() + oftOff + tIdx * 8)
+                                           : *reinterpret_cast<uint32_t*>(buf.data() + oftOff + tIdx * 4);
+                        if (tv == 0) break;
+                        bool byOrd = is64 ? ((tv & 0x8000000000000000ULL) != 0) : ((tv & 0x80000000ULL) != 0);
+                        if (byOrd) continue;
+                        size_t ibnOff = 0;
+                        if (!RvaToOff(buf.size(), (uint32_t)tv, secs, fh->NumberOfSections, ibnOff) || ibnOff + 3 >= buf.size()) continue;
+                        char* fn = reinterpret_cast<char*>(buf.data() + ibnOff + 2);
+                        if (HostDllHasExport(hDll, fn)) continue;
+                        const char* rep = nullptr;
+                        if (_stricmp(fn, "DiscardVirtualMemory") == 0)            rep = "GetLastError";
+                        else if (_stricmp(fn, "SetThreadDescription") == 0)       rep = "SetLastError";
+                        else if (_stricmp(fn, "IsWow64Process2") == 0)            rep = "IsWow64Process";
+                        else if (_stricmp(fn, "SystemParametersInfoForDpi") == 0) rep = "SystemParametersInfoW";
+                        else if (_stricmp(fn, "GetSystemMetricsForDpi") == 0)     rep = "GetSystemMetrics";
+                        if (rep && std::strlen(rep) <= std::strlen(fn)) {
+                            std::cout << "  [FIX] " << dllName << "!" << fn << " -> " << rep << "\n";
+                            std::memset(fn, 0, std::strlen(fn));
+                            std::memcpy(fn, rep, std::strlen(rep));
+                            changed = true;
+                            fixCount++;
+                        }
+                    }
+                    FreeLibrary(hDll);
+                }
+            }
+            if (changed) {
+                if (GetFileAttributesW(bak.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                    CopyFileW(path.c_str(), bak.c_str(), TRUE);
+                }
+                std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+                if (ofs) {
+                    ofs.write(reinterpret_cast<const char*>(buf.data()), (std::streamsize)buf.size());
+                    std::wcout << L"[PATCHED] " << path << L" (fixes=" << fixCount << L", backup=.wb_bak)\n";
+                    return 1;
+                }
+            }
+            return 0;
+        };
+
+        int total = 0;
+        const wchar_t* knownDlls[] = {
+            L"chrome_elf.dll", L"chrome.dll", L"msedge_elf.dll", L"msedge.dll",
+            L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Widgets.dll", L"obs.dll"
+        };
+        std::vector<std::wstring> dirs = { targetDir };
+        WIN32_FIND_DATAW fd = {};
+        HANDLE hFind = FindFirstFileW((targetDir + L"\\*").c_str(), &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            do {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                    wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) {
+                    dirs.push_back(targetDir + L"\\" + fd.cFileName);
+                }
+            } while (FindNextFileW(hFind, &fd));
+            FindClose(hFind);
+        }
+        for (const auto& d : dirs) {
+            for (const wchar_t* name : knownDlls) {
+                std::wstring p = d + L"\\" + name;
+                if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    total += PatchSingleDll(p);
+                }
+            }
+        }
+        std::wcout << L"Done. " << (restore ? L"Restored " : L"Patched ") << total << L" DLL(s).\n";
+        return 0;
     }
 
     PrintHelp();

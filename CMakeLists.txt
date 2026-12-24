@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 0.4.0 LANGUAGES C CXX)
+project(WinBridge VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -157,6 +157,28 @@ wb_add_forwarder(wb_fwd_icu       icu       wb_kernel
     u_getVersion
     uloc_getDefault
     ucnv_getDefaultName
+)
+wb_add_forwarder(wb_fwd_icuuc     icuuc     wb_kernel
+    ucnv_open
+    ucnv_close
+    ucnv_reset
+    UCNV_TO_U_CALLBACK_SUBSTITUTE
+    UCNV_FROM_U_CALLBACK_SUBSTITUTE
+    ucnv_getMaxCharSize
+    ucnv_getName
+    ucnv_getToUCallBack
+    ucnv_getFromUCallBack
+    ucnv_setToUCallBack
+    ucnv_setFromUCallBack
+    ucnv_cbToUWriteUChars
+    ucnv_cbFromUWriteUChars
+    ucnv_toUCountPending
+    ucnv_fromUCountPending
+    ucnv_getStandardName
+    ucnv_getAvailableName
+    ucnv_countAvailable
+    ucnv_toUnicode
+    ucnv_fromUnicode
 )
 wb_add_forwarder(wb_fwd_xaudio2_9 xaudio2_9 wb_dx
     XAudio2Create
