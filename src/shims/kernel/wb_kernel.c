@@ -894,6 +894,18 @@ LONG WINAPI WbAppPolicyGetProcessTerminationMethod(HANDLE processToken, DWORD* p
     return ERROR_SUCCESS;
 }
 
+LONG WINAPI WbAppPolicyGetThreadInitializationType(HANDLE processToken, DWORD* policy) {
+    (void)processToken;
+    if (policy) *policy = 0; /* AppPolicyThreadInitializationType_None */
+    return ERROR_SUCCESS;
+}
+
+BOOL WINAPI WbUnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags) {
+    (void)Process;
+    (void)UnmapFlags;
+    return UnmapViewOfFile(BaseAddress);
+}
+
 /* Windows 10 api-ms-win-core-realtime-l1-1-1.dll exports (Chrome 159 delay-load) */
 void WINAPI WbQueryInterruptTime(PULONGLONG lpInterruptTime) {
     if (!lpInterruptTime) return;

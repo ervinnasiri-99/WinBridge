@@ -71,6 +71,8 @@ EXPORTS
     FlsGetValue2                   = WbFlsGetValue2
     DnsIsZtEnabled                 = WbDnsIsZtEnabled
     AppPolicyGetProcessTerminationMethod = WbAppPolicyGetProcessTerminationMethod
+    AppPolicyGetThreadInitializationType = WbAppPolicyGetThreadInitializationType
+    UnmapViewOfFile2               = WbUnmapViewOfFile2
     QueryInterruptTime             = WbQueryInterruptTime
     QueryInterruptTimePrecise      = WbQueryInterruptTimePrecise
     QueryUnbiasedInterruptTimePrecise = WbQueryUnbiasedInterruptTimePrecise

@@ -341,16 +341,7 @@ int wmain(int argc, wchar_t** argv) {
                         if (_stricmp(fn, "DiscardVirtualMemory") == 0)                 rep = "GetLastError";
                         else if (_stricmp(fn, "SetThreadDescription") == 0)            rep = "SetLastError";
                         else if (_stricmp(fn, "IsWow64Process2") == 0)                 rep = "IsWow64Process";
-                        else if (_stricmp(fn, "SystemParametersInfoForDpi") == 0)      rep = "SystemParametersInfoW";
-                        else if (_stricmp(fn, "GetSystemMetricsForDpi") == 0)          rep = "GetSystemMetrics";
-                        else if (_stricmp(fn, "AdjustWindowRectExForDpi") == 0)        rep = "AdjustWindowRectEx";
-                        else if (_stricmp(fn, "GetDpiForWindow") == 0)                 rep = "GetActiveWindow";
                         else if (_stricmp(fn, "SetProcessDpiAwarenessContext") == 0)   rep = "SetProcessDPIAware";
-                        else if (_stricmp(fn, "EnableNonClientDpiScaling") == 0)       rep = "IsWindowVisible";
-                        else if (_stricmp(fn, "IsValidDpiAwarenessContext") == 0)      rep = "IsWindowVisible";
-                        else if (_stricmp(fn, "AreDpiAwarenessContextsEqual") == 0)    rep = "IsWindowVisible";
-                        else if (_stricmp(fn, "GetWindowDpiAwarenessContext") == 0)    rep = "GetDesktopWindow";
-                        else if (_stricmp(fn, "GetThreadDpiAwarenessContext") == 0)    rep = "GetDesktopWindow";
                         else if (_stricmp(fn, "UiaRaiseNotificationEvent") == 0)       rep = "UiaClientsAreListening";
                         if (rep && std::strlen(rep) <= std::strlen(fn)) {
                             std::cout << "  [FIX] " << dllName << "!" << fn << " -> " << rep << "\n";

@@ -17,10 +17,10 @@
 
 ## Real Field Screenshots / Gerçek Saha Görüntüleri
 
-### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 313 KB)
+### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 338.5 KB)
 ![WinBridge 10-Step Fullscreen Liquid Glass Setup on Real Windows 8.1 Pro](docs/screenshots/win81_setup_live.png)
 
-### Zero-Bloat Native Win32 Manager (`WinBridgeMgr.exe` — 379 KB, TR & EN on Real Windows 8.1 Pro)
+### Zero-Bloat Native Win32 Manager (`WinBridgeMgr.exe` — 387.5 KB, TR & EN on Real Windows 8.1 Pro)
 ![WinBridge Native Win32 Manager on Real Windows 8.1 Pro](docs/screenshots/win81_mgr_live.png)
 
 ---
@@ -46,9 +46,9 @@ Millions of older and low-end PCs still rely on **Windows 7 SP1 (`NT 6.1`)** and
 
 ```mermaid
 flowchart TD
-    UI["WinBridgeSetup.exe (312 KB) • WinBridgeMgr.exe (378 KB)\nwinbridge-cli.exe • winbridge-run.exe • wb_shellex.dll"]
+    UI["WinBridgeSetup.exe (338.5 KB) • WinBridgeMgr.exe (387.5 KB)\nwinbridge-cli.exe • winbridge-run.exe • wb_shellex.dll"]
     ACT["Per-App IFEO / Portable Runner\n+ Optional PatchGuard-Safe winbridge.sys"]
-    LDR["wb_loader.dll (20 KB, Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • API Set v6 • Live IAT Redirector • Caller-Aware Spoof"]
+    LDR["wb_loader.dll (57 KB, Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • API Set v6 • Live IAT Redirector • Caller-Aware Spoof"]
     SHIMS["Six Modular Win10/11 Shims (x64 & x86)\nwb_ntdll • wb_kernel • wb_user • wb_com_winrt • wb_crypto_net • wb_dx"]
 
     UI --> ACT --> LDR --> SHIMS
@@ -57,7 +57,7 @@ flowchart TD
 ### Core Technical Highlights
 - **OS-Delta Engine (`NT 6.1 → NT 6.3 → NT 10.0`):** On Windows 8.1, native `NT 6.3` APIs (`WaitOnAddress`, `GetSystemTimePreciseAsFileTime`, `combase`, `DXGI 1.3`, `WinRT v1`) pass straight through untouched while only the `6.3 → 10.0` delta activates.
 - **Caller-Aware Version Spoofing:** Application modules see Windows 10 22H2 (`10.0.19045`) or Windows 11 24H2 (`10.0.26100`), while Windows UI/Shell DLLs (`comdlg32.dll`, `shell32.dll`, `uxtheme.dll`) see the true host OS—permanently fixing Chromium/Electron File Open/Save (`Ctrl+S`) crashes.
-- **Pure `ntdll`-Only Early Loader (`20 KB`):** `wb_loader.dll` has zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection.
+- **Pure `ntdll`-Only Early Loader (`57 KB`):** `wb_loader.dll` has zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection.
 - **Six Modular Shims:**
   - `wb_ntdll.dll`: `RtlAddGrowableFunctionTable`/`Grow`/`Delete` (**.NET 8–11 CoreCLR**), `RtlGetSystemTimePrecise`, `NtAlertThreadByThreadId`, WNF state store, `NtTestAlert` (Cygwin/MSYS2), `NtCreateSectionEx`.
   - `wb_kernel.dll`: `VirtualAlloc2` (`MEM_RESERVE_PLACEHOLDER`/`MEM_REPLACE_PLACEHOLDER`), `WaitOnAddress`, `SetThreadDescription`/`GetThreadDescription`, ConPTY (`CreatePseudoConsole`), `DiscardVirtualMemory`/`OfferVirtualMemory`, `GetProductInfo`, `AddDllDirectory`, unpackaged AppModel (`APPMODEL_ERROR_NO_PACKAGE`), `icu.dll` exports.
@@ -77,10 +77,10 @@ flowchart TD
 | :--- | :--- | :--- | :---: |
 | **Node.js `v26.13.1` (V8 `14.6`, Win10+ Only)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | `VerifyVersionInfoW` + `RtlGetVersion` + V8 allocator fix (`require('os').release()` → `10.0.19045`, zero `NODE_SKIP_PLATFORM_CHECK`) | **PASS (`Exit 0`)** |
 | **GitHub CLI `gh v2.106.0` (Go, Subsys 10.0)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Automatic Subsystem `10.0 → 6.1` bypass (fixes `Error 193: ERROR_BAD_EXE_FORMAT`) | **PASS (`Exit 0`)** |
-| **Python `3.15.2` (Win10+ Only)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | `sys.getwindowsversion()` → `10.0.19045` + all 5 Win10 forwarders (`icu`, `dxcore`, `d3d12`, `webauthn`, `xaudio2_9`) | **PASS (`Exit 0`)** |
+| **Python `3.15.2` (Win10+ Only)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | `sys.getwindowsversion()` → `10.0.19045` + all 8 Win10 forwarders (`dxcore`, `d3d12`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `api-ms-win-core-realtime-l1-1-1`, `xaudio2_9`) | **PASS (`Exit 0`)** |
 | **FFmpeg `9.1` Full (`ffmpeg.exe`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Auto Static-Import Fixup (`KERNEL32!SetThreadDescription`) bypassed `0xC0000139` cleanly | **PASS (`Exit 0`)** |
 | **Root CA Sync (`certs sync`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | SHA-256 pinned `ISRG Root X1`, `Google GTS Root R1`, `DigiCert G2` + Schannel TLS 1.2 | **PASS (3/3 OK)** |
-| **`WinBridgeSetup.exe` Real Install** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | 13 core files + 5 Win10 forwarders + Desktop/Start Menu `.lnk` + HKCU ShellEx + Uninstaller | **PASS (`Exit 0`)** |
+| **`WinBridgeSetup.exe` Real Install** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | 13 core files + 8 Win10 forwarders + Desktop/Start Menu `.lnk` + HKCU ShellEx + Uninstaller | **PASS (`Exit 0`)** |
 | **WinBridge CTest Suite (`x64` & `x86`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | All 6 Shims + Loader + Live IAT Redirect | **12 / 12 PASS (both)** |
 | **Git `2.56.1` (`git.exe`)** | Live `--strict-os=win7` | 84 imports (55 bridged) | **PASS (`Exit 0`, 100%)** |
 | **PowerShell `5.1` (Subsys 10.0)** | Live `--strict-os=win7` | 131 imports | **PASS (`Exit 0`, 100%)** |
@@ -92,12 +92,12 @@ flowchart TD
 
 | Binary | Size (`x64`) | Role |
 | :--- | :---: | :--- |
-| `wb_loader.dll` | **20 KB** | Early native `ntdll`-only core loader + Static-Import Fixup Engine |
-| `wb_ntdll.dll` / `wb_kernel.dll` / `wb_user.dll` / `wb_com_winrt.dll` / `wb_crypto_net.dll` / `wb_dx.dll` | **103–110 KB each** | Modular Win10/11 translation shims |
-| `win10_shims/*.dll` (`dxcore`, `d3d12` `@101/@102`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `xaudio2_9`) | **2.5–3.5 KB each** | Pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
-| `WinBridgeSetup.exe` | **313 KB** | 10-step fullscreen Liquid Glass Setup Wizard (`--silent-install` ready) |
-| `WinBridgeMgr.exe` | **379 KB** | Native Win32 TR/EN Manager & PE Scanner |
-| `winbridge-cli.exe` / `winbridge-run.exe` | **376 KB / 271 KB** | CLI Doctor, Scanner, Service Redirect & Portable Runner |
+| `wb_loader.dll` | **57 KB** | Early native `ntdll`-only core loader + Static-Import Fixup Engine + VEH Tracer |
+| `wb_ntdll.dll` / `wb_kernel.dll` / `wb_user.dll` / `wb_com_winrt.dll` / `wb_crypto_net.dll` / `wb_dx.dll` | **103.5–140 KB each** | Modular Win10/11 translation shims |
+| `win10_shims/*.dll` (`dxcore`, `d3d12` `@101/@102`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `api-ms-win-core-realtime-l1-1-1`, `xaudio2_9`) | **2.5–3.5 KB each** | 8 pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
+| `WinBridgeSetup.exe` | **338.5 KB** | 10-step fullscreen Liquid Glass Setup Wizard (`--silent-install` ready) |
+| `WinBridgeMgr.exe` | **387.5 KB** | Native Win32 TR/EN Manager & PE Scanner |
+| `winbridge-cli.exe` / `winbridge-run.exe` | **403 KB / 319 KB** | CLI Doctor, Scanner, Service Redirect & Portable Runner |
 
 ---
 

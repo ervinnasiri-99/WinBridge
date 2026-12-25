@@ -626,6 +626,19 @@ static BOOL WINAPI WbHookedCreateProcessW(
         lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes,
         bInheritHandles, flags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation
     );
+    /* Chromium/Electron/VS Code pass Win10-only PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY bits
+     * via EXTENDED_STARTUPINFO_PRESENT; on Win7/8.1 that immediately fails child launch
+     * (NetworkService & GPU error_code=63). Retry cleanly with plain STARTUPINFOW! */
+    if (!ok && (flags & EXTENDED_STARTUPINFO_PRESENT) && lpStartupInfo) {
+        STARTUPINFOW plainSi;
+        WbMemCopy(&plainSi, lpStartupInfo, sizeof(STARTUPINFOW));
+        plainSi.cb = sizeof(STARTUPINFOW);
+        DWORD plainFlags = flags & ~EXTENDED_STARTUPINFO_PRESENT;
+        ok = g_OrigCreateProcessW(
+            lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes,
+            bInheritHandles, plainFlags, lpEnvironment, lpCurrentDirectory, &plainSi, lpProcessInformation
+        );
+    }
     if (!ok || !propagate || !lpProcessInformation) return ok;
 
     HMODULE hK32 = WbFindLoadedModuleW(L"kernel32.dll");
