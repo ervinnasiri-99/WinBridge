@@ -210,10 +210,13 @@ find_path(WDK_KM_INCLUDE_DIR
 )
 
 if(WDK_KM_INCLUDE_DIR)
-    message(STATUS "WDK detected at ${WDK_KM_INCLUDE_DIR} — building production winbridge.sys")
     get_filename_component(WDK_VER_DIR "${WDK_KM_INCLUDE_DIR}" DIRECTORY)
     get_filename_component(WDK_VER "${WDK_VER_DIR}" NAME)
     set(WDK_KM_LIB_DIR "C:/Program Files (x86)/Windows Kits/10/Lib/${WDK_VER}/km/${WB_ARCH}")
+endif()
+
+if(WDK_KM_INCLUDE_DIR AND EXISTS "${WDK_KM_LIB_DIR}/ntoskrnl.lib")
+    message(STATUS "WDK detected at ${WDK_KM_INCLUDE_DIR} (${WB_ARCH}) — building production winbridge.sys")
 
     add_executable(winbridge_drv src/driver/winbridge_drv.c)
     set_target_properties(winbridge_drv PROPERTIES
