@@ -34,6 +34,10 @@ typedef wchar_t*           PWSTR;
 typedef const char*        PCSTR;
 typedef char               CCHAR;
 
+#ifndef NTAPI
+#define NTAPI __stdcall
+#endif
+
 #ifndef TRUE
 #define TRUE  1
 #define FALSE 0

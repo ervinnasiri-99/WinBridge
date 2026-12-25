@@ -122,7 +122,7 @@ static void WbUntrackPidLocked(HANDLE pid) {
 }
 
 /* Documented NT Callback #1: Process creation / termination & child propagation */
-static void __stdcall WbProcessNotifyEx(
+static void NTAPI WbProcessNotifyEx(
     PVOID Process,
     HANDLE ProcessId,
     PPS_CREATE_NOTIFY_INFO CreateInfo
@@ -178,7 +178,7 @@ static void __stdcall WbProcessNotifyEx(
 }
 
 /* Documented NT Callback #2: Module load telemetry for tracked processes */
-static void __stdcall WbImageNotify(
+static void NTAPI WbImageNotify(
     PUNICODE_STRING FullImageName,
     HANDLE ProcessId,
     PIMAGE_INFO ImageInfo
@@ -194,7 +194,7 @@ static void __stdcall WbImageNotify(
     KeReleaseSpinLock(&g_Drv.lock, oldIrql);
 }
 
-static NTSTATUS __stdcall WbDispatchCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+static NTSTATUS NTAPI WbDispatchCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     UNREFERENCED_PARAMETER(DeviceObject);
     Irp->IoStatus.Status      = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;
@@ -202,7 +202,7 @@ static NTSTATUS __stdcall WbDispatchCreateClose(PDEVICE_OBJECT DeviceObject, PIR
     return STATUS_SUCCESS;
 }
 
-static NTSTATUS __stdcall WbDispatchDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+static NTSTATUS NTAPI WbDispatchDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
     UNREFERENCED_PARAMETER(DeviceObject);
     PIO_STACK_LOCATION stack = IoGetCurrentIrpStackLocation(Irp);
     ULONG code   = stack->Parameters.DeviceIoControl.IoControlCode;
@@ -329,7 +329,7 @@ static NTSTATUS __stdcall WbDispatchDeviceControl(PDEVICE_OBJECT DeviceObject, P
     return status;
 }
 
-static void __stdcall WbDriverUnload(PDRIVER_OBJECT DriverObject) {
+static void NTAPI WbDriverUnload(PDRIVER_OBJECT DriverObject) {
     UNREFERENCED_PARAMETER(DriverObject);
 
     if (g_Drv.image_cb_registered) {
@@ -353,7 +353,7 @@ static void __stdcall WbDriverUnload(PDRIVER_OBJECT DriverObject) {
     DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_INFO_LEVEL, "WinBridgeDrv: Unloaded cleanly\n");
 }
 
-NTSTATUS __stdcall DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
+NTSTATUS NTAPI DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) {
     UNREFERENCED_PARAMETER(RegistryPath);
     WbKmZero(&g_Drv, sizeof(g_Drv));
     KeInitializeSpinLock(&g_Drv.lock);

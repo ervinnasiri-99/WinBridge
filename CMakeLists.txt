@@ -224,11 +224,11 @@ if(WDK_KM_INCLUDE_DIR)
     if(WB_ARCH STREQUAL "x64")
         target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1 _AMD64_ AMD64)
     else()
-        target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1 _X86_ _M_IX86)
+        target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1 _X86_ i386)
     endif()
     target_compile_options(winbridge_drv PRIVATE /kernel /GS- /W4)
     target_link_options(winbridge_drv PRIVATE
-        /DRIVER /NODEFAULTLIB /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK
+        /DRIVER /NODEFAULTLIB /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /MANIFEST:NO
     )
     target_link_libraries(winbridge_drv PRIVATE "${WDK_KM_LIB_DIR}/ntoskrnl.lib" "${WDK_KM_LIB_DIR}/hal.lib")
 else()
