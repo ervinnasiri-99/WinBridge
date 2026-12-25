@@ -17,6 +17,9 @@
 
 ## Real Field Screenshots / Gerçek Saha Görüntüleri
 
+### Visual Studio Code 2026 Running Live on Real Windows 8.1 Pro (Build 9600)
+![Visual Studio Code 2026 Live on Real Windows 8.1 Pro via WinBridge v1.5.0](docs/screenshots/mega/vscode_painted.png)
+
 ### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 338.5 KB)
 ![WinBridge 10-Step Fullscreen Liquid Glass Setup on Real Windows 8.1 Pro](docs/screenshots/win81_setup_live.png)
 
@@ -71,7 +74,7 @@ flowchart TD
 
 ## Real Field Test Results (Verified Live on Real Windows 8.1 Pro & Host)
 
-> **Full 21-App × 6-Combination (126 Live Tests) GUI Mega Matrix:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) (15/21 GUI apps opening live windows on real Windows 8.1 Pro, including **OBS Studio 33.0.3 (`Qt 6.11` + `CEF 150`)**, **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**, with **zero-`System32` IFEO permanent mode** verified!).
+> **Full 21-App × 6-Combination (126 Live Tests) GUI Mega Matrix:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) (**16/21 (76%)** GUI apps opening live windows on real Windows 8.1 Pro, including **Visual Studio Code 2026 (8 procs, full dark Workbench)**, **OBS Studio 33.0.3 (`Qt 6.11` + `CEF 150`)**, **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**; plus **Google Chrome 159.0.8154.113** running 12 live processes with zero crashes, and **zero-`System32` IFEO permanent mode** verified!).
 
 | Target / Suite | Environment / Mode | Key Verification | Result |
 | :--- | :--- | :--- | :---: |
