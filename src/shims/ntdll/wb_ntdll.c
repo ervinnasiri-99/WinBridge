@@ -393,6 +393,24 @@ LONG WINAPI WbNtTestAlert(void) {
 }
 
 BOOLEAN WINAPI WbRtlIsProcessorFeaturePresent(ULONG ProcessorFeature) {
+    if (ProcessorFeature >= 36 && ProcessorFeature <= 40) {
+        int info[4] = { 0, 0, 0, 0 };
+        __cpuid(info, 1);
+        if (ProcessorFeature == 36) return (info[2] & (1 << 9))  ? TRUE : FALSE;
+        if (ProcessorFeature == 37) return (info[2] & (1 << 19)) ? TRUE : FALSE;
+        if (ProcessorFeature == 38) return (info[2] & (1 << 20)) ? TRUE : FALSE;
+        if (ProcessorFeature == 39) return (info[2] & (1 << 28)) ? TRUE : FALSE;
+        if (ProcessorFeature == 40) {
+            int maxLeaf[4] = { 0, 0, 0, 0 };
+            __cpuid(maxLeaf, 0);
+            if (maxLeaf[0] >= 7) {
+                int ext[4] = { 0, 0, 0, 0 };
+                __cpuidex(ext, 7, 0);
+                return (ext[1] & (1 << 5)) ? TRUE : FALSE;
+            }
+            return FALSE;
+        }
+    }
     return IsProcessorFeaturePresent(ProcessorFeature) ? TRUE : FALSE;
 }
 

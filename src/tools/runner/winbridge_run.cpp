@@ -328,6 +328,17 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring newPath = ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
     SetEnvironmentVariableW(L"PATH", newPath.c_str());
 
+    /* On real Win7/8.1, Qt 6.x DirectWrite queries Win10 IDWriteFactory3 and renders tofu boxes
+     * when OS version is spoofed to Win10; default to GDI fontengine unless user overrides it. */
+    if (patchSubsys && GetEnvironmentVariableW(L"QT_QPA_PLATFORM", nullptr, 0) == 0) {
+        SetEnvironmentVariableW(L"QT_QPA_PLATFORM", L"windows:fontengine=gdi");
+    }
+    /* On real Win7/8.1, .NET 6-10 sees our minimal Win10 icu.dll forwarder and tries full ICU;
+     * use native Windows NLS (full locale/Turkish support, zero ICU dependency) unless overridden. */
+    if (patchSubsys && GetEnvironmentVariableW(L"DOTNET_SYSTEM_GLOBALIZATION_USENLS", nullptr, 0) == 0) {
+        SetEnvironmentVariableW(L"DOTNET_SYSTEM_GLOBALIZATION_USENLS", L"1");
+    }
+
     std::wstring loaderPath = ownDir + L"\\wb_loader.dll";
     if (GetFileAttributesW(loaderPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
         std::wcerr << L"[WinBridge] Error: wb_loader.dll not found at " << loaderPath << L"\n";

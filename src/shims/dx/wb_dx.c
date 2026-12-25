@@ -392,6 +392,10 @@ HRESULT WINAPI WbXAudio2Create(IUnknown** ppXAudio2, UINT32 Flags, UINT32 XAudio
     return REGDB_E_CLASSNOTREG;
 }
 
+HRESULT WINAPI WbDXGIDeclareAdapterRemovalSupport(void) {
+    return S_OK;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

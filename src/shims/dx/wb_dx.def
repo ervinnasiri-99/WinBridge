@@ -13,3 +13,4 @@ EXPORTS
     D3D12EnableExperimentalFeatures      = WbD3D12EnableExperimentalFeatures
     MFCreateDXGIDeviceManager            = WbMFCreateDXGIDeviceManager
     XAudio2Create                        = WbXAudio2Create
+    DXGIDeclareAdapterRemovalSupport     = WbDXGIDeclareAdapterRemovalSupport
