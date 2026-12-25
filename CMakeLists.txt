@@ -223,10 +223,11 @@ if(WDK_KM_INCLUDE_DIR)
     target_include_directories(winbridge_drv PRIVATE "${WDK_KM_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/include")
     if(WB_ARCH STREQUAL "x64")
         target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1 _AMD64_ AMD64)
+        target_compile_options(winbridge_drv PRIVATE /kernel /GS- /W4)
     else()
         target_compile_definitions(winbridge_drv PRIVATE WB_HAS_WDK=1 _X86_ i386)
+        target_compile_options(winbridge_drv PRIVATE /kernel /Gz /GS- /W4)
     endif()
-    target_compile_options(winbridge_drv PRIVATE /kernel /GS- /W4)
     target_link_options(winbridge_drv PRIVATE
         /DRIVER /NODEFAULTLIB /SUBSYSTEM:NATIVE /ENTRY:DriverEntry /INTEGRITYCHECK /MANIFEST:NO
     )
