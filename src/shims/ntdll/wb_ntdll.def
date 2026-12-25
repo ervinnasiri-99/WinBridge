@@ -15,3 +15,4 @@ EXPORTS
     NtTestAlert                    = WbNtTestAlert
     RtlIsProcessorFeaturePresent   = WbRtlIsProcessorFeaturePresent
     NtCreateSectionEx              = WbNtCreateSectionEx
+    RtlGetDeviceFamilyInfoEnum     = WbRtlGetDeviceFamilyInfoEnum

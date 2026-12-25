@@ -26,6 +26,7 @@ typedef BOOL    (WINAPI *PFN_GetFileVersionInfoW)(LPCWSTR, DWORD, DWORD, LPVOID)
 typedef BOOL    (WINAPI *PFN_VerQueryValueW)(LPCVOID, LPCWSTR, LPVOID*, PUINT);
 typedef BOOL    (WINAPI *PFN_GetVersionExW)(LPOSVERSIONINFOW);
 typedef BOOL    (WINAPI *PFN_CreateProcessW)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
+typedef BOOL    (WINAPI *PFN_UpdateProcThreadAttribute)(PVOID, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
 typedef LPVOID  (WINAPI *PFN_VirtualAllocEx)(HANDLE, LPVOID, SIZE_T, DWORD, DWORD);
 typedef BOOL    (WINAPI *PFN_WriteProcessMemory)(HANDLE, LPVOID, LPCVOID, SIZE_T, SIZE_T*);
 typedef BOOL    (WINAPI *PFN_VirtualFreeEx)(HANDLE, LPVOID, SIZE_T, DWORD);
@@ -48,6 +49,7 @@ static PFN_GetFileVersionInfoW g_OrigGetFileVersionInfoW = NULL;
 static PFN_VerQueryValueW      g_OrigVerQueryValueW      = NULL;
 static volatile LPVOID         g_LastKernel32VerBlock    = NULL;
 static PFN_CreateProcessW g_OrigCreateProcessW = NULL;
+static PFN_UpdateProcThreadAttribute g_OrigUpdateProcThreadAttribute = NULL;
 
 static const wchar_t* const kShimDllNames[] = {
     L"wb_kernel.dll",
@@ -372,6 +374,8 @@ static BOOL WINAPI WbHookedGetVersionExA(LPOSVERSIONINFOA lpVersionInformation);
 static BOOL WINAPI WbHookedGetFileVersionInfoW(LPCWSTR lptstrFilename, DWORD dwHandle, DWORD dwLen, LPVOID lpData);
 static BOOL WINAPI WbHookedVerQueryValueW(LPCVOID pBlock, LPCWSTR lpSubBlock, LPVOID* lplpBuffer, PUINT puLen);
 
+static BOOL WINAPI WbHookedUpdateProcThreadAttribute(PVOID, DWORD, DWORD_PTR, PVOID, SIZE_T, PVOID, PSIZE_T);
+
 static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
     int isName = (lpProcName != NULL && ((ULONG_PTR)lpProcName >> 16) != 0);
 
@@ -385,6 +389,7 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
         if (WbStrICmpA(lpProcName, "GetVersionExA") == 0)        return (FARPROC)WbHookedGetVersionExA;
         if (WbStrICmpA(lpProcName, "GetFileVersionInfoW") == 0)  return (FARPROC)WbHookedGetFileVersionInfoW;
         if (WbStrICmpA(lpProcName, "VerQueryValueW") == 0)       return (FARPROC)WbHookedVerQueryValueW;
+        if (WbStrICmpA(lpProcName, "UpdateProcThreadAttribute") == 0) return (FARPROC)WbHookedUpdateProcThreadAttribute;
     }
 
     if (isName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
@@ -603,6 +608,27 @@ static LONG WINAPI WbHookedRtlVerifyVersionInfo(RTL_OSVERSIONINFOEXW* lpVer, ULO
         ? 0L : (LONG)0xC0000059; /* STATUS_REVISION_MISMATCH */
 }
 
+static BOOL WINAPI WbHookedUpdateProcThreadAttribute(
+    PVOID lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute,
+    PVOID lpValue, SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize
+) {
+    BOOL ok = g_OrigUpdateProcThreadAttribute
+        ? g_OrigUpdateProcThreadAttribute(lpAttributeList, dwFlags, Attribute, lpValue, cbSize, lpPreviousValue, lpReturnSize)
+        : FALSE;
+    if (!ok) {
+        /* Win7/8.1 reject Win10-only mitigation/child-process/protection attributes
+         * (e.g. PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY bits). Accept as safe no-op
+         * so Chromium/Edge/VS Code don't abort with SBOX error_code=63. */
+        DWORD attrId = (DWORD)(Attribute & 0xFFFFu);
+        if (attrId == 7 /* MITIGATION_POLICY */ || attrId == 11 /* PROTECTION_LEVEL */ ||
+            attrId == 14 /* CHILD_PROCESS_POLICY */ || attrId == 16 /* ALL_APPLICATION_PACKAGES */ ||
+            attrId == 18 /* JOB_LIST */ || attrId == 22 /* PSEUDOCONSOLE */ || attrId == 24 /* COMPONENT_FILTER */) {
+            return TRUE;
+        }
+    }
+    return ok;
+}
+
 /* Child Process Propagation (suspends child, early-injects wb_loader.dll, resumes) */
 static BOOL WINAPI WbHookedCreateProcessW(
     LPCWSTR lpApplicationName,
@@ -622,22 +648,66 @@ static BOOL WINAPI WbHookedCreateProcessW(
     int callerWantedSuspended = (dwCreationFlags & CREATE_SUSPENDED) != 0;
     DWORD flags = propagate ? (dwCreationFlags | CREATE_SUSPENDED) : dwCreationFlags;
 
+    HMODULE hK32Early = WbFindLoadedModuleW(L"kernel32.dll");
+    typedef DWORD (WINAPI *PFN_GLE)(void);
+    PFN_GLE pGle = hK32Early ? (PFN_GLE)WbGetModuleExportA(hK32Early, "GetLastError") : NULL;
     BOOL ok = g_OrigCreateProcessW(
         lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes,
         bInheritHandles, flags, lpEnvironment, lpCurrentDirectory, lpStartupInfo, lpProcessInformation
     );
+    DWORD firstErr = (ok || !pGle) ? 0 : pGle();
     /* Chromium/Electron/VS Code pass Win10-only PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY bits
      * via EXTENDED_STARTUPINFO_PRESENT; on Win7/8.1 that immediately fails child launch
      * (NetworkService & GPU error_code=63). Retry cleanly with plain STARTUPINFOW! */
+    int retried = 0;
+    DWORD secondErr = 0;
     if (!ok && (flags & EXTENDED_STARTUPINFO_PRESENT) && lpStartupInfo) {
         STARTUPINFOW plainSi;
         WbMemCopy(&plainSi, lpStartupInfo, sizeof(STARTUPINFOW));
         plainSi.cb = sizeof(STARTUPINFOW);
         DWORD plainFlags = flags & ~EXTENDED_STARTUPINFO_PRESENT;
+        retried = 1;
         ok = g_OrigCreateProcessW(
             lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes,
             bInheritHandles, plainFlags, lpEnvironment, lpCurrentDirectory, &plainSi, lpProcessInformation
         );
+        secondErr = (ok || !pGle) ? 0 : pGle();
+    }
+    wchar_t te[8];
+    if (WbGetEnvVarW(WB_ENV_TRACE_W, te, 8) && te[0] == L'1') {
+        HANDLE hStdErr = NULL;
+        HMODULE hK32Tmp = WbFindLoadedModuleW(L"kernel32.dll");
+        if (hK32Tmp) {
+            typedef HANDLE (WINAPI *PFN_GSH)(DWORD);
+            typedef BOOL   (WINAPI *PFN_WF)(HANDLE, LPCVOID, DWORD, LPDWORD, LPVOID);
+            PFN_GSH pGsh = (PFN_GSH)WbGetModuleExportA(hK32Tmp, "GetStdHandle");
+            PFN_WF  pWf  = (PFN_WF)WbGetModuleExportA(hK32Tmp, "WriteFile");
+            if (pGsh && pWf) {
+                hStdErr = pGsh((DWORD)-12);
+                if (hStdErr && hStdErr != (HANDLE)(LONG_PTR)-1) {
+                    char msg[192];
+                    int pos = 0;
+                    const char* pfx = "[WB-CPW] ok=";
+                    while (*pfx) msg[pos++] = *pfx++;
+                    msg[pos++] = ok ? '1' : '0';
+                    const char* s1 = " flags=0x";
+                    while (*s1) msg[pos++] = *s1++;
+                    const char hex[] = "0123456789ABCDEF";
+                    for (int sh = 28; sh >= 0; sh -= 4) msg[pos++] = hex[(flags >> sh) & 0xF];
+                    const char* s2 = " e1=";
+                    while (*s2) msg[pos++] = *s2++;
+                    for (int sh = 28; sh >= 0; sh -= 4) msg[pos++] = hex[(firstErr >> sh) & 0xF];
+                    if (retried) {
+                        const char* s3 = " retry=1 e2=";
+                        while (*s3) msg[pos++] = *s3++;
+                        for (int sh = 28; sh >= 0; sh -= 4) msg[pos++] = hex[(secondErr >> sh) & 0xF];
+                    }
+                    msg[pos++] = '\r'; msg[pos++] = '\n';
+                    DWORD bw = 0;
+                    pWf(hStdErr, msg, (DWORD)pos, &bw, NULL);
+                }
+            }
+        }
     }
     if (!ok || !propagate || !lpProcessInformation) return ok;
 
@@ -818,6 +888,7 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualAlloc",       (void*)WbHookedVirtualAlloc,       (void**)&g_OrigVirtualAlloc);
     hits += WbHookPatchIat(mod, "kernel32.dll", "VirtualProtect",     (void*)WbHookedVirtualProtect,     (void**)&g_OrigVirtualProtect);
     hits += WbHookPatchIat(mod, "kernel32.dll", "CreateProcessW",     (void*)WbHookedCreateProcessW,     (void**)&g_OrigCreateProcessW);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "UpdateProcThreadAttribute", (void*)WbHookedUpdateProcThreadAttribute, (void**)&g_OrigUpdateProcThreadAttribute);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExW",      (void*)WbHookedGetVersionExW,      NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersionExA",      (void*)WbHookedGetVersionExA,      NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GetVersion",         (void*)WbHookedGetVersion,         NULL);
@@ -841,6 +912,7 @@ WB_LOADER_API uint32_t __stdcall WbHookCurrentProcess(void) {
     if (!g_OrigVirtualAlloc)   g_OrigVirtualAlloc   = (PFN_VirtualAlloc)WbResolveKernelExport("VirtualAlloc");
     if (!g_OrigVirtualProtect) g_OrigVirtualProtect = (PFN_VirtualProtect)WbResolveKernelExport("VirtualProtect");
     if (!g_OrigCreateProcessW) g_OrigCreateProcessW = (PFN_CreateProcessW)WbResolveKernelExport("CreateProcessW");
+    if (!g_OrigUpdateProcThreadAttribute) g_OrigUpdateProcThreadAttribute = (PFN_UpdateProcThreadAttribute)WbResolveKernelExport("UpdateProcThreadAttribute");
 
     WB_PEB* peb = WbGetPeb();
     if (!peb || !peb->Ldr) return 0;

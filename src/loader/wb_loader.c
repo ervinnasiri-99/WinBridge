@@ -127,8 +127,66 @@ HMODULE WbFindLoadedModuleW(const wchar_t* baseName) {
     return NULL;
 }
 
+typedef struct _WB_MEMORY_BASIC_INFORMATION {
+    PVOID  BaseAddress;
+    PVOID  AllocationBase;
+    DWORD  AllocationProtect;
+#if defined(_WIN64)
+    DWORD  PartitionId;
+#endif
+    SIZE_T RegionSize;
+    DWORD  State;
+    DWORD  Protect;
+    DWORD  Type;
+} WB_MEMORY_BASIC_INFORMATION;
+
+typedef LONG (__stdcall *PFN_NtQueryVirtualMemory)(
+    HANDLE ProcessHandle, PVOID BaseAddress, ULONG MemoryInformationClass,
+    PVOID MemoryInformation, SIZE_T MemoryInformationLength, PSIZE_T ReturnLength
+);
+
+static int WbIsReadablePeBase(HMODULE hMod) {
+    ULONG_PTR addr = (ULONG_PTR)hMod;
+    if (addr < 0x10000u || (addr & 0xFFFFu) != 0) return 0;
+    /* Fast path: kernel32/ntdll? No, always safe via direct ntdll syscall helper */
+    HMODULE hNtdll = WbFindLoadedModuleW(L"ntdll.dll");
+    if (!hNtdll || hMod == hNtdll) return 1;
+    /* Avoid recursion when resolving NtQueryVirtualMemory itself */
+    static PFN_NtQueryVirtualMemory s_pNtQVM = NULL;
+    if (!s_pNtQVM) {
+        BYTE* nb = (BYTE*)hNtdll;
+        IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)nb;
+        if (dos->e_magic != IMAGE_DOS_SIGNATURE) return 0;
+        IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(nb + dos->e_lfanew);
+        DWORD expRva = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress;
+        DWORD expSz  = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].Size;
+        if (!expRva) return 0;
+        IMAGE_EXPORT_DIRECTORY* exp = (IMAGE_EXPORT_DIRECTORY*)(nb + expRva);
+        DWORD* names = (DWORD*)(nb + exp->AddressOfNames);
+        WORD*  ords  = (WORD*)(nb + exp->AddressOfNameOrdinals);
+        DWORD* funcs = (DWORD*)(nb + exp->AddressOfFunctions);
+        for (DWORD i = 0; i < exp->NumberOfNames; ++i) {
+            if (WbStrCmpA((const char*)(nb + names[i]), "NtQueryVirtualMemory") == 0) {
+                DWORD rva = funcs[ords[i]];
+                if (!(rva >= expRva && rva < expRva + expSz)) s_pNtQVM = (PFN_NtQueryVirtualMemory)(nb + rva);
+                break;
+            }
+        }
+    }
+    if (!s_pNtQVM) return 1;
+    WB_MEMORY_BASIC_INFORMATION mbi;
+    SIZE_T retLen = 0;
+    if (!NT_SUCCESS(s_pNtQVM((HANDLE)(LONG_PTR)-1, (PVOID)addr, 0 /* MemoryBasicInformation */, &mbi, sizeof(mbi), &retLen))) {
+        return 0;
+    }
+    if (mbi.State != MEM_COMMIT) return 0;
+    if (mbi.Protect == 0 || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return 0;
+    return 1;
+}
+
 PVOID WbGetModuleExportA(HMODULE hMod, const char* procName) {
     if (!hMod || !procName) return NULL;
+    if (!WbIsReadablePeBase(hMod)) return NULL;
     BYTE* base = (BYTE*)hMod;
     IMAGE_DOS_HEADER* dos = (IMAGE_DOS_HEADER*)base;
     if (dos->e_magic != IMAGE_DOS_SIGNATURE) return NULL;

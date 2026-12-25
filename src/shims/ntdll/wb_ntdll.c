@@ -421,6 +421,12 @@ LONG WINAPI WbNtCreateSectionEx(
     return STATUS_SUCCESS;
 }
 
+void WINAPI WbRtlGetDeviceFamilyInfoEnum(ULONGLONG* pullUAPInfo, ULONG* pulDeviceFamily, ULONG* pulDeviceForm) {
+    if (pullUAPInfo)     *pullUAPInfo     = 0x000A00004A650001ULL; /* Win10 Desktop UAP */
+    if (pulDeviceFamily) *pulDeviceFamily = 3u; /* DEVICEFAMILYINFOENUM_DESKTOP */
+    if (pulDeviceForm)   *pulDeviceForm   = 1u; /* DEVICEFAMILYDEVICEFORM_DESKTOP */
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
