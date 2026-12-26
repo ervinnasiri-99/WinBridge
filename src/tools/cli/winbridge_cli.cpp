@@ -345,6 +345,8 @@ int wmain(int argc, wchar_t** argv) {
                         else if (_stricmp(fn, "GetSystemMetricsForDpi") == 0)          rep = "GetSystemMetrics";
                         else if (_stricmp(fn, "AdjustWindowRectExForDpi") == 0)        rep = "AdjustWindowRectEx";
                         else if (_stricmp(fn, "GetDpiForWindow") == 0)                 rep = "GetKBCodePage"; /* Runtime IAT-hooked by wb_loader -> 96 DPI */
+                        else if (_stricmp(fn, "GetDpiForSystem") == 0)                 rep = "OemKeyScan";    /* Runtime IAT-hooked by wb_loader -> 96 DPI */
+                        else if (_stricmp(fn, "GetSystemCpuSetInformation") == 0)      rep = "GlobalFix";     /* Runtime IAT-hooked by wb_loader -> wb_kernel */
                         else if (_stricmp(fn, "SetProcessDpiAwarenessContext") == 0)   rep = "SetProcessDPIAware";
                         else if (_stricmp(fn, "EnableNonClientDpiScaling") == 0)       rep = "IsWindowVisible";
                         else if (_stricmp(fn, "IsValidDpiAwarenessContext") == 0)      rep = "IsWindowVisible";
@@ -379,8 +381,9 @@ int wmain(int argc, wchar_t** argv) {
 
         int total = 0;
         const wchar_t* knownDlls[] = {
-            L"chrome.exe", L"msedge.exe", L"Code.exe",
-            L"chrome_elf.dll", L"chrome.dll", L"msedge_elf.dll", L"msedge.dll",
+            L"chrome.exe", L"msedge.exe", L"brave.exe", L"Code.exe", L"qbittorrent.exe", L"firefox.exe",
+            L"KeePassXC.exe", L"Audacity4.exe",
+            L"chrome_elf.dll", L"chrome.dll", L"msedge_elf.dll", L"msedge.dll", L"xul.dll", L"mozglue.dll",
             L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Widgets.dll", L"obs.dll", L"libobs-winrt.dll",
             L"qwindows.dll", L"libcef.dll"
         };

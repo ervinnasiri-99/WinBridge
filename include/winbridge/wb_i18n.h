@@ -43,7 +43,7 @@ static inline const wchar_t* WbGetString(WB_LANG lang, WB_STR_ID id) {
     static const wchar_t* kStrings[2][WB_STR_COUNT] = {
         /* English */
         {
-            L"WinBridge Manager v0.1.0 — by Ervin",
+            L"WinBridge Manager — by Ervin",
             L"Windows 10/11 Compatibility Layer for Windows 7 SP1 & Windows 8.1",
             L"Applications",
             L"PE Compatibility Scanner",
@@ -68,7 +68,7 @@ static inline const wchar_t* WbGetString(WB_LANG lang, WB_STR_ID id) {
         },
         /* Turkish */
         {
-            L"WinBridge Yöneticisi v0.1.0 — Ervin",
+            L"WinBridge Yöneticisi — Ervin",
             L"Windows 7 SP1 ve Windows 8.1 için Windows 10/11 Uyumluluk Katmanı",
             L"Uygulamalar",
             L"PE Uyumluluk Tarayıcısı",

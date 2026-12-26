@@ -1,21 +1,38 @@
 <div align="center">
 
+<img src="assets/brand/winbridge-logo.png" alt="WinBridge Logo" width="128" height="128" />
+
 # WinBridge
 
 **Next-Generation Windows 10/11 Compatibility Translation Layer for Windows 7 SP1 & Windows 8.1 (`x64` & `x86`)**  
 *Created by **Ervin** — Lightweight, Open-Source (MIT), Zero System File Patching*
 
 [![Build & Test](https://github.com/ervinnasiri-99/WinBridge/actions/workflows/build.yml/badge.svg)](https://github.com/ervinnasiri-99/WinBridge/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/ervinnasiri-99/WinBridge?color=6C3CE9)](https://github.com/ervinnasiri-99/WinBridge/releases)
+[![Release](https://img.shields.io/github/v/release/ervinnasiri-99/WinBridge?color=14B8A6)](https://github.com/ervinnasiri-99/WinBridge/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
-[![Targets](https://img.shields.io/badge/Targets-Win7%20SP1%20%26%20Win8.1-FF4F1F.svg)](#architecture)
-[![Arch](https://img.shields.io/badge/Arch-x64%20%2B%20x86%20(WOW64)-3b82f6.svg)](#binary-footprint)
+[![Targets](https://img.shields.io/badge/Targets-Win7%20SP1%20%26%20Win8.1-38BDF8.svg)](#architecture)
+[![Arch](https://img.shields.io/badge/Arch-x64%20%2B%20x86%20(WOW64)-14B8A6.svg)](#binary-footprint)
+[![Design System](https://img.shields.io/badge/Design%20System-v1.0%20Aero--to--Modern-10B981.svg)](docs/DESIGN_SYSTEM.md)
 
 </div>
 
 ---
 
 ## Real Field Screenshots / Gerçek Saha Görüntüleri
+
+### Bottles-Style Native WinBridge Manager (`WinBridgeMgr.exe` — Design System v1.0 on Real Windows 8.1 Pro)
+Built 100% in pure native C++20 + double-buffered GDI+ (zero WebView2/Electron, `< 645 KB` including 7-res `.ico`), combining **Bottles / GNOME Libadwaita** structural clarity with WinBridge's **Aero-to-Modern Bridge** palette ([`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md)):
+
+| Profiles & AppDB (`Profiller`) | Profile Detail (`Profil Detayı`) |
+| :---: | :---: |
+| ![WinBridge Manager Profiles](docs/screenshots/mgr_bottles_profiles.png) | ![WinBridge Manager Detail](docs/screenshots/mgr_bottles_detail.png) |
+
+| Create Profile Sheet (`Yeni Profil`) | System, Driver & 2026 Certs (`Sistem`) |
+| :---: | :---: |
+| ![WinBridge Manager Create Modal](docs/screenshots/mgr_bottles_create.png) | ![WinBridge Manager System](docs/screenshots/mgr_bottles_system.png) |
+
+### Brave Browser `159.1.101.68` (2026, Live GitHub HTTPS + Shields + Leo AI) on Real Windows 8.1 Pro
+![Brave Browser 159.1.101.68 Live on Real Windows 8.1 Pro via WinBridge v1.7.0](docs/screenshots/mega/brave101_live.png)
 
 ### Google Chrome `159.0.8154.113` (2026) Running Live on Real Windows 8.1 Pro (Build 9600)
 ![Google Chrome 159.0.8154.113 Live on Real Windows 8.1 Pro via WinBridge v1.6.0](docs/screenshots/mega/chrome159_v160.png)
@@ -29,11 +46,11 @@
 ### OBS Studio `33.0.3` (`Qt 6.11.1` + `CEF 150`, Crisp Turkish UI) Running Live on Real Windows 8.1 Pro
 ![OBS Studio 33.0.3 Crisp Turkish Studio UI on Real Windows 8.1 Pro via WinBridge v1.6.0](docs/screenshots/mega/obs33_crisp_studio_final.png)
 
-### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe` — 338.5 KB)
-![WinBridge 10-Step Fullscreen Liquid Glass Setup on Real Windows 8.1 Pro](docs/screenshots/win81_setup_live.png)
+### Alacritty `0.17` (Rust GPU Terminal via Mesa3D Software GL 3.3) on Real Windows 8.1 Pro
+![Alacritty 0.17 Live on Real Windows 8.1 Pro via WinBridge v1.7.0](docs/screenshots/mega/alacritty_mesa_live.png)
 
-### Zero-Bloat Native Win32 Manager (`WinBridgeMgr.exe` — 387.5 KB, TR & EN on Real Windows 8.1 Pro)
-![WinBridge Native Win32 Manager on Real Windows 8.1 Pro](docs/screenshots/win81_mgr_live.png)
+### 10-Step Fullscreen Liquid Glass Setup Wizard (`WinBridgeSetup.exe`)
+![WinBridge 10-Step Fullscreen Liquid Glass Setup on Real Windows 8.1 Pro](docs/screenshots/win81_setup_live.png)
 
 ---
 
@@ -83,7 +100,7 @@ flowchart TD
 
 ## Real Field Test Results (Verified Live on Real Windows 8.1 Pro & Host)
 
-> **Full 21-App × 6-Combination (126 Live Tests) GUI Mega Matrix:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) (**18/21 (86%)** GUI apps opening live windows on real Windows 8.1 Pro, including **Google Chrome `159.0.8154.113` (12 procs, 2026 Material You + AI Mode)**, **Microsoft Edge `159.0.4402.78` (13 procs, 2026 Copilot)**, **Visual Studio Code 2026 (8 procs, full dark Workbench)**, **OBS Studio `33.0.3` (`Qt 6.11.1` + `CEF 150`, crisp Turkish GDI text)**, **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**; plus full **`.NET 9` CoreCLR** support via hardware `__cpuid` + `LOAD_LIBRARY_SEARCH_*` fallback + `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`, and **zero-`System32` IFEO permanent mode** verified!).
+> **Full Cross-Matrix Compatibility Report:** See [docs/COMPATIBILITY_MATRIX.md](docs/COMPATIBILITY_MATRIX.md) — **19/21 (90.5%)** Wave 1 GUI apps + **Brave Browser `159.1.101.68`**, **Alacritty `0.17` (Rust GL 3.3 via Mesa3D)**, and **Steam `x86` 2026 Client Updater (`630.5 MB`)** verified live on real Windows 8.1 Pro, alongside **Google Chrome `159.0.8154.113` (12 procs)**, **Microsoft Edge `159.0.4402.78` (13 procs)**, **Visual Studio Code 2026 (8 procs)**, **OBS Studio `33.0.3` (`Qt 6.11.1` + `CEF 150`, crisp Turkish GDI text)**, **LocalSend 1.19 (Flutter)**, **CP Editor 7.1 (Qt6)**, **Blender 5.3**, **RustDesk 1.5**, **Telegram Desktop**, **VLC**, **Notepad++ x64/x86**, **SumatraPDF x64/x86**, **Everything x64/x86**, **7-Zip FM**, and **Spotify**; backed by **15 Win10 pure-forwarder DLLs** and **zero-`System32` IFEO permanent mode**!
 
 | Target / Suite | Environment / Mode | Key Verification | Result |
 | :--- | :--- | :--- | :---: |
@@ -106,9 +123,9 @@ flowchart TD
 | :--- | :---: | :--- |
 | `wb_loader.dll` | **57 KB** | Early native `ntdll`-only core loader + Static-Import Fixup Engine + VEH Tracer |
 | `wb_ntdll.dll` / `wb_kernel.dll` / `wb_user.dll` / `wb_com_winrt.dll` / `wb_crypto_net.dll` / `wb_dx.dll` | **103.5–140 KB each** | Modular Win10/11 translation shims |
-| `win10_shims/*.dll` (`dxcore`, `d3d12` `@101/@102`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `api-ms-win-core-realtime-l1-1-1`, `xaudio2_9`) | **2.5–3.5 KB each** | 8 pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
-| `WinBridgeSetup.exe` | **338.5 KB** | 10-step fullscreen Liquid Glass Setup Wizard (`--silent-install` ready) |
-| `WinBridgeMgr.exe` | **387.5 KB** | Native Win32 TR/EN Manager & PE Scanner |
+| `win10_shims/*.dll` (`dxcore`, `d3d12`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `realtime`, `xaudio2_9`, `version`, `libraryloader`, `heap-l2`, `kernel32-legacy-ansi`, `security-systemfunctions`, `ntuser-sysparams`, `core-file-l1-2-2`) | **2.5–3.5 KB each** | **15** pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
+| `WinBridgeSetup.exe` | **512 KB** | 10-step fullscreen Liquid Glass Setup Wizard + embedded 7-res `.ico` |
+| `WinBridgeMgr.exe` | **641 KB** | Bottles-style Native C++20/GDI+ Manager (Design System v1.0 + 7-res `.ico`) |
 | `winbridge-cli.exe` / `winbridge-run.exe` | **403 KB / 319 KB** | CLI Doctor, Scanner, Service Redirect & Portable Runner |
 
 ---

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 1.6.0 LANGUAGES C CXX)
+project(WinBridge VERSION 1.7.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -197,6 +197,84 @@ wb_add_forwarder(wb_fwd_icuuc     icuuc     wb_kernel
 wb_add_forwarder(wb_fwd_xaudio2_9 xaudio2_9 wb_dx
     XAudio2Create
 )
+wb_add_forwarder(wb_fwd_version   api-ms-win-core-version-l1-1-1 version
+    GetFileVersionInfoExW
+    GetFileVersionInfoSizeExW
+    GetFileVersionInfoW
+    GetFileVersionInfoSizeW
+    VerQueryValueW
+    VerFindFileW
+)
+wb_add_forwarder(wb_fwd_libldr    api-ms-win-core-libraryloader-l1-2-1 kernel32
+    FindResourceW
+    FindResourceExW
+    LoadResource
+    LockResource
+    SizeofResource
+    LoadLibraryW
+    LoadLibraryA
+    LoadLibraryExW
+    LoadLibraryExA
+    FreeLibrary
+    GetModuleHandleW
+    GetModuleHandleA
+    GetModuleFileNameW
+    GetProcAddress
+)
+wb_add_forwarder(wb_fwd_heapl2    api-ms-win-core-heap-l2-1-0 kernel32
+    LocalAlloc
+    LocalFree
+    LocalReAlloc
+    LocalLock
+    LocalUnlock
+    LocalSize
+    LocalFlags
+    GlobalAlloc
+    GlobalFree
+)
+wb_add_forwarder(wb_fwd_k32ansi   api-ms-win-core-kernel32-legacy-ansi-l1-1-0 kernel32
+    lstrcpynA
+    lstrlenA
+    lstrcmpA
+    lstrcmpiA
+    lstrcpyA
+    lstrcatA
+    OpenFile
+    SetVolumeLabelA
+    SetDllDirectoryA
+)
+wb_add_forwarder(wb_fwd_secsysfn  api-ms-win-security-systemfunctions-l1-1-0 advapi32
+    SystemFunction036
+    SystemFunction040
+    SystemFunction041
+)
+wb_add_forwarder(wb_fwd_sysparams api-ms-win-ntuser-sysparams-l1-1-0 user32
+    SystemParametersInfoW
+    SystemParametersInfoA
+    GetSystemMetrics
+    DisplayConfigGetDeviceInfo
+    GetDisplayConfigBufferSizes
+    QueryDisplayConfig
+    ChangeDisplaySettingsExW
+    EnumDisplayDevicesW
+    EnumDisplaySettingsExW
+    EnumDisplaySettingsW
+    GetMonitorInfoW
+    MonitorFromPoint
+    MonitorFromRect
+    MonitorFromWindow
+    EnumDisplayMonitors
+)
+wb_add_forwarder(wb_fwd_file122   api-ms-win-core-file-l1-2-2 kernel32
+    AreFileApisANSI
+    FindFirstFileNameW
+    FindNextFileNameW
+    GetTempPathW
+    GetVolumeInformationA
+    SetFileApisToANSI
+    SetFileApisToOEM
+    GetCompressedFileSizeW
+)
 
 # =============================================================================
 # 3. Optional PatchGuard-Safe Companion Kernel Driver (winbridge.sys)
@@ -273,7 +351,7 @@ add_executable(WinBridgeMgr WIN32
 )
 target_link_libraries(WinBridgeMgr PRIVATE
     wb_tools_common wb_loader wb_crypto_net
-    comctl32.lib comdlg32.lib shell32.lib advapi32.lib gdi32.lib user32.lib
+    comctl32.lib comdlg32.lib shell32.lib advapi32.lib gdi32.lib gdiplus.lib dwmapi.lib user32.lib
 )
 
 # 10-Step Fullscreen Liquid Glass Setup Wizard (Ultra-Lightweight Native WebView2 Host)

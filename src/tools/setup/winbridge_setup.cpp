@@ -355,7 +355,12 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
         std::wstring fwdDstDir = targetDir + L"\\win10_shims";
         SHCreateDirectoryExW(nullptr, fwdDstDir.c_str(), nullptr);
         const wchar_t* fwdFiles[] = {
-            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll", L"CoreMessaging.dll", L"api-ms-win-core-realtime-l1-1-1.dll", L"xaudio2_9.dll"
+            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll",
+            L"CoreMessaging.dll", L"api-ms-win-core-realtime-l1-1-1.dll", L"xaudio2_9.dll",
+            L"api-ms-win-core-version-l1-1-1.dll", L"api-ms-win-core-libraryloader-l1-2-1.dll",
+            L"api-ms-win-core-heap-l2-1-0.dll", L"api-ms-win-core-kernel32-legacy-ansi-l1-1-0.dll",
+            L"api-ms-win-security-systemfunctions-l1-1-0.dll", L"api-ms-win-ntuser-sysparams-l1-1-0.dll",
+            L"api-ms-win-core-file-l1-2-2.dll"
         };
         int fwdCopied = 0;
         for (const wchar_t* f : fwdFiles) {
@@ -363,7 +368,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             std::wstring d = fwdDstDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
         }
-        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 core files + " + std::to_wstring(fwdCopied) + L"/5 Win10 forwarders (System32 untouched)... OK", false);
+        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 core files + " + std::to_wstring(fwdCopied) + L"/15 Win10 forwarders (System32 untouched)... OK", false);
 
         RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
         int certsSynced = 0, tlsOk = 0;

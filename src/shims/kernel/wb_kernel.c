@@ -926,6 +926,49 @@ void WINAPI WbQueryUnbiasedInterruptTimePrecise(PULONGLONG lpUnbiasedInterruptTi
     WbQueryInterruptTimePrecise(lpUnbiasedInterruptTimePrecise);
 }
 
+/* Windows 11 / Win10 22H2+ GetTempPath2W/A (qBittorrent 5.3, Steam, .NET 10) */
+DWORD WINAPI WbGetTempPath2W(DWORD BufferLength, LPWSTR Buffer) {
+    return GetTempPathW(BufferLength, Buffer);
+}
+
+DWORD WINAPI WbGetTempPath2A(DWORD BufferLength, LPSTR Buffer) {
+    return GetTempPathA(BufferLength, Buffer);
+}
+
+/* Windows 10 MapViewOfFileNuma2 (Mozilla Firefox 2026 xul.dll / mozglue.dll) */
+PVOID WINAPI WbMapViewOfFileNuma2(
+    HANDLE FileMappingHandle,
+    HANDLE ProcessHandle,
+    ULONG64 Offset,
+    PVOID BaseAddress,
+    SIZE_T ViewSize,
+    ULONG AllocationType,
+    ULONG PageProtection,
+    ULONG PreferredNode
+) {
+    (void)ProcessHandle;
+    (void)AllocationType;
+    (void)PreferredNode;
+    DWORD access = FILE_MAP_READ;
+    if (PageProtection == PAGE_READWRITE || PageProtection == PAGE_EXECUTE_READWRITE) {
+        access = FILE_MAP_ALL_ACCESS;
+    } else if (PageProtection == PAGE_WRITECOPY || PageProtection == PAGE_EXECUTE_WRITECOPY) {
+        access = FILE_MAP_COPY;
+    }
+    if (PageProtection == PAGE_EXECUTE_READ || PageProtection == PAGE_EXECUTE_READWRITE || PageProtection == PAGE_EXECUTE_WRITECOPY) {
+        access |= FILE_MAP_EXECUTE;
+    }
+    return MapViewOfFileEx(FileMappingHandle, access,
+                           (DWORD)(Offset >> 32), (DWORD)(Offset & 0xFFFFFFFFULL),
+                           ViewSize, BaseAddress);
+}
+
+/* Windows 10 20H1+ CET Shadow Stack query (Firefox 2026 / Chromium) */
+BOOL WINAPI WbIsUserCetAvailableInEnvironment(DWORD UserCetEnvironment) {
+    (void)UserCetEnvironment;
+    return FALSE;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hInst, DWORD reason, LPVOID reserved) {
     (void)hInst; (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {

@@ -500,11 +500,11 @@ WB_LOADER_API int __stdcall WbInitialize(void) {
     }
 
     if (g_WbHostOs == WB_HOST_WIN7_SP1) {
-        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v0.3.1 by Ervin initialized — OS-Delta: NT 6.1 -> 6.3 -> 10.0");
+        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v" WINBRIDGE_VERSION_STR_A " by Ervin initialized — OS-Delta: NT 6.1 -> 6.3 -> 10.0");
     } else if (g_WbHostOs == WB_HOST_WIN81) {
-        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v0.3.1 by Ervin initialized — OS-Delta: NT 6.3 Native + 6.3 -> 10.0");
+        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v" WINBRIDGE_VERSION_STR_A " by Ervin initialized — OS-Delta: NT 6.3 Native + 6.3 -> 10.0");
     } else {
-        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v0.3.1 by Ervin initialized — Host NT 10.0+ (passthrough/test mode)");
+        WbLogEvent(WB_LOG_INFO, "loader", "WinBridge v" WINBRIDGE_VERSION_STR_A " by Ervin initialized — Host NT 10.0+ (passthrough/test mode)");
     }
     return 1;
 }

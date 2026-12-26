@@ -1,10 +1,11 @@
 #include <winver.h>
 
+1 ICON "../../../assets/brand/winbridge.ico"
 101 RCDATA "setup_ui.html"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,1,0,0
- PRODUCTVERSION 0,1,0,0
+ FILEVERSION 1,7,0,0
+ PRODUCTVERSION 1,7,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -17,12 +18,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "Ervin (WinBridge Project)"
             VALUE "FileDescription",  "WinBridge Fullscreen Liquid Glass Setup Wizard"
-            VALUE "FileVersion",      "0.1.0.0"
+            VALUE "FileVersion",      "1.7.0.0"
             VALUE "InternalName",     "WinBridgeSetup.exe"
             VALUE "LegalCopyright",   "Copyright (c) 2026 Ervin — MIT License"
             VALUE "OriginalFilename", "WinBridgeSetup.exe"
             VALUE "ProductName",      "WinBridge"
-            VALUE "ProductVersion",   "0.1.0.0"
+            VALUE "ProductVersion",   "1.7.0.0"
         END
     END
     BLOCK "VarFileInfo"

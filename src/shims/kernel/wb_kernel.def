@@ -76,3 +76,7 @@ EXPORTS
     QueryInterruptTime             = WbQueryInterruptTime
     QueryInterruptTimePrecise      = WbQueryInterruptTimePrecise
     QueryUnbiasedInterruptTimePrecise = WbQueryUnbiasedInterruptTimePrecise
+    GetTempPath2W                  = WbGetTempPath2W
+    GetTempPath2A                  = WbGetTempPath2A
+    MapViewOfFileNuma2             = WbMapViewOfFileNuma2
+    IsUserCetAvailableInEnvironment = WbIsUserCetAvailableInEnvironment

@@ -652,6 +652,24 @@ static UINT WINAPI WbHookedGetDpiForWindowSentinel(HWND hwnd) {
     return pFn ? pFn(hwnd) : 96u;
 }
 
+static UINT WINAPI WbHookedGetDpiForSystemSentinel(void) {
+    typedef UINT (WINAPI *PFN_GetDpiForSystem)(void);
+    uint32_t redir = 0;
+    PFN_GetDpiForSystem pFn = (PFN_GetDpiForSystem)WbResolveShimProcA("GetDpiForSystem", &redir);
+    return pFn ? pFn() : 96u;
+}
+
+static BOOL WINAPI WbHookedGetSystemCpuSetInfoSentinel(
+    PVOID Information, ULONG BufferLength, PULONG ReturnedLength, HANDLE Process, ULONG Flags
+) {
+    typedef BOOL (WINAPI *PFN_GetCpuSet)(PVOID, ULONG, PULONG, HANDLE, ULONG);
+    uint32_t redir = 0;
+    PFN_GetCpuSet pFn = (PFN_GetCpuSet)WbResolveShimProcA("GetSystemCpuSetInformation", &redir);
+    if (pFn) return pFn(Information, BufferLength, ReturnedLength, Process, Flags);
+    if (ReturnedLength) *ReturnedLength = 0;
+    return TRUE;
+}
+
 static BOOL WINAPI WbHookedUpdateProcThreadAttribute(
     PVOID lpAttributeList, DWORD dwFlags, DWORD_PTR Attribute,
     PVOID lpValue, SIZE_T cbSize, PVOID lpPreviousValue, PSIZE_T lpReturnSize
@@ -701,15 +719,16 @@ static BOOL WINAPI WbHookedCreateProcessW(
     );
     DWORD firstErr = (ok || !pGle) ? 0 : pGle();
     /* Chromium/Electron/VS Code pass Win10-only PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY bits
-     * via EXTENDED_STARTUPINFO_PRESENT; on Win7/8.1 that immediately fails child launch
-     * (NetworkService & GPU error_code=63). Retry cleanly with plain STARTUPINFOW! */
+     * via EXTENDED_STARTUPINFO_PRESENT, and Firefox 2026 passes CREATE_BREAKAWAY_FROM_JOB
+     * (0x01000000) which fails with ERROR_ACCESS_DENIED (5) inside non-breakaway Job Objects.
+     * Strip those flags and retry cleanly with plain STARTUPINFOW! */
     int retried = 0;
     DWORD secondErr = 0;
-    if (!ok && (flags & EXTENDED_STARTUPINFO_PRESENT) && lpStartupInfo) {
+    if (!ok && ((flags & EXTENDED_STARTUPINFO_PRESENT) || (flags & CREATE_BREAKAWAY_FROM_JOB)) && lpStartupInfo) {
         STARTUPINFOW plainSi;
         WbMemCopy(&plainSi, lpStartupInfo, sizeof(STARTUPINFOW));
         plainSi.cb = sizeof(STARTUPINFOW);
-        DWORD plainFlags = flags & ~EXTENDED_STARTUPINFO_PRESENT;
+        DWORD plainFlags = flags & ~(EXTENDED_STARTUPINFO_PRESENT | CREATE_BREAKAWAY_FROM_JOB);
         retried = 1;
         ok = g_OrigCreateProcessW(
             lpApplicationName, lpCommandLine, lpProcessAttributes, lpThreadAttributes,
@@ -944,6 +963,8 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "version.dll",  "GetFileVersionInfoW", (void*)WbHookedGetFileVersionInfoW,  (void**)&g_OrigGetFileVersionInfoW);
     hits += WbHookPatchIat(mod, "version.dll",  "VerQueryValueW",      (void*)WbHookedVerQueryValueW,       (void**)&g_OrigVerQueryValueW);
     hits += WbHookPatchIat(mod, "user32.dll",   "GetKBCodePage",       (void*)WbHookedGetDpiForWindowSentinel, NULL);
+    hits += WbHookPatchIat(mod, "user32.dll",   "OemKeyScan",          (void*)WbHookedGetDpiForSystemSentinel, NULL);
+    hits += WbHookPatchIat(mod, "kernel32.dll", "GlobalFix",           (void*)WbHookedGetSystemCpuSetInfoSentinel, NULL);
     if (hits > 0) {
         g_Stats.iat_modules_hooked++;
     }
