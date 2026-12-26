@@ -33,7 +33,8 @@ bool IsProtectedSystemExecutable(const std::wstring& exeName, const std::wstring
 AutoBridgeCheckResult AnalyzeExeForAutoBridge(const std::wstring& exePath);
 
 bool RegisterAutoBridgeExe(const std::wstring& exeName, const std::wstring& winBridgeDir,
-                           bool isGuiApp, const std::wstring& reason, std::wstring& outError);
+                           bool isGuiApp, const std::wstring& reason, std::wstring& outError,
+                           const std::wstring& filterFullPath = L"");
 bool UnregisterAutoBridgeExe(const std::wstring& exeName);
 
 uint32_t EnableBuiltInAutoBridgeCatalog(const std::wstring& winBridgeDir);

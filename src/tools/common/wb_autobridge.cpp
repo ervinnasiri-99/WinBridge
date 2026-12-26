@@ -193,7 +193,8 @@ AutoBridgeCheckResult AnalyzeExeForAutoBridge(const std::wstring& exePath) {
 }
 
 bool RegisterAutoBridgeExe(const std::wstring& exeName, const std::wstring& winBridgeDir,
-                           bool isGuiApp, const std::wstring& reason, std::wstring& outError) {
+                           bool isGuiApp, const std::wstring& reason, std::wstring& outError,
+                           const std::wstring& filterFullPath) {
     std::wstring base = BaseNameOf(exeName);
     if (IsProtectedSystemExecutable(base, L"")) {
         outError = L"Protected system executable";
@@ -212,7 +213,7 @@ bool RegisterAutoBridgeExe(const std::wstring& exeName, const std::wstring& winB
 
     std::wstring ifeoPath = std::wstring(WB_REG_IFEO_KEY_W) + L"\\" + base;
     HKEY hIfeo = nullptr;
-    LONG st = RegCreateKeyExW(HKEY_LOCAL_MACHINE, ifeoPath.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hIfeo, nullptr);
+    LONG st = RegCreateKeyExW(HKEY_LOCAL_MACHINE, ifeoPath.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &hIfeo, nullptr);
     if (st != ERROR_SUCCESS) {
         outError = L"HKLM IFEO write requires Administrator privileges";
         return false;
@@ -220,12 +221,67 @@ bool RegisterAutoBridgeExe(const std::wstring& exeName, const std::wstring& winB
     RegDeleteValueW(hIfeo, L"VerifierDlls");
     RegDeleteValueW(hIfeo, L"VerifierFlags");
     RegDeleteValueW(hIfeo, L"GlobalFlag");
-    RegSetValueExW(hIfeo, L"Debugger", 0, REG_SZ,
-                   reinterpret_cast<const BYTE*>(dbgCmd.c_str()),
-                   (DWORD)((dbgCmd.size() + 1) * sizeof(wchar_t)));
     DWORD managed = 1;
-    RegSetValueExW(hIfeo, L"WinBridgeManaged", 0, REG_DWORD,
-                   reinterpret_cast<const BYTE*>(&managed), sizeof(DWORD));
+
+    if (!filterFullPath.empty()) {
+        /* Per-path kernel IFEO filter (UseFilter=1 + numbered subkey with FilterFullPath):
+         * Intercepts ONLY this exact Win10 executable path so any native Win7/8.1 copy
+         * of the same filename (e.g. pre-installed Chrome 109) stays 100% untouched! */
+        RegDeleteValueW(hIfeo, L"Debugger");
+        RegDeleteValueW(hIfeo, L"FilterFullPath");
+        DWORD useFlt = 1;
+        RegSetValueExW(hIfeo, L"UseFilter", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&useFlt), sizeof(DWORD));
+        RegSetValueExW(hIfeo, L"WinBridgeManaged", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&managed), sizeof(DWORD));
+
+        /* Find existing slot matching filterFullPath, or first free slot 0..63 */
+        std::wstring targetSlot;
+        for (int idx = 0; idx < 64; ++idx) {
+            std::wstring subName = std::to_wstring(idx);
+            HKEY hSub = nullptr;
+            if (RegOpenKeyExW(hIfeo, subName.c_str(), 0, KEY_READ, &hSub) == ERROR_SUCCESS) {
+                wchar_t existing[MAX_PATH * 2] = {};
+                DWORD cb = sizeof(existing);
+                bool match = (RegQueryValueExW(hSub, L"FilterFullPath", nullptr, nullptr,
+                                               reinterpret_cast<BYTE*>(existing), &cb) == ERROR_SUCCESS &&
+                              _wcsicmp(existing, filterFullPath.c_str()) == 0);
+                RegCloseKey(hSub);
+                if (match) { targetSlot = subName; break; }
+            } else if (targetSlot.empty()) {
+                targetSlot = subName;
+                break;
+            }
+        }
+        if (targetSlot.empty()) targetSlot = L"0";
+
+        HKEY hSlot = nullptr;
+        if (RegCreateKeyExW(hIfeo, targetSlot.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hSlot, nullptr) == ERROR_SUCCESS) {
+            RegSetValueExW(hSlot, L"FilterFullPath", 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(filterFullPath.c_str()),
+                           (DWORD)((filterFullPath.size() + 1) * sizeof(wchar_t)));
+            RegSetValueExW(hSlot, L"Debugger", 0, REG_SZ,
+                           reinterpret_cast<const BYTE*>(dbgCmd.c_str()),
+                           (DWORD)((dbgCmd.size() + 1) * sizeof(wchar_t)));
+            RegSetValueExW(hSlot, L"WinBridgeManaged", 0, REG_DWORD,
+                           reinterpret_cast<const BYTE*>(&managed), sizeof(DWORD));
+            RegCloseKey(hSlot);
+        }
+    } else {
+        /* Global pre-arming for catalog apps not yet installed.
+         * Never overwrite an existing UseFilter=1 key (preserves native copies!). */
+        DWORD existingFilter = 0, cb = sizeof(DWORD);
+        if (RegQueryValueExW(hIfeo, L"UseFilter", nullptr, nullptr,
+                             reinterpret_cast<BYTE*>(&existingFilter), &cb) == ERROR_SUCCESS && existingFilter == 1) {
+            RegCloseKey(hIfeo);
+            return true;
+        }
+        RegDeleteValueW(hIfeo, L"UseFilter");
+        RegDeleteValueW(hIfeo, L"FilterFullPath");
+        RegSetValueExW(hIfeo, L"Debugger", 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(dbgCmd.c_str()),
+                       (DWORD)((dbgCmd.size() + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hIfeo, L"WinBridgeManaged", 0, REG_DWORD,
+                       reinterpret_cast<const BYTE*>(&managed), sizeof(DWORD));
+    }
     RegCloseKey(hIfeo);
 
     /* Track in HKCU\SOFTWARE\WinBridge\AutoBridge for fast UI & clean uninstall */
@@ -245,13 +301,20 @@ bool UnregisterAutoBridgeExe(const std::wstring& exeName) {
     std::wstring base = BaseNameOf(exeName);
     std::wstring ifeoPath = std::wstring(WB_REG_IFEO_KEY_W) + L"\\" + base;
     HKEY hIfeo = nullptr;
+    bool deleteWholeKey = false;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, ifeoPath.c_str(), 0, KEY_READ | KEY_WRITE, &hIfeo) == ERROR_SUCCESS) {
         DWORD managed = 0, cb = sizeof(DWORD);
         if (RegQueryValueExW(hIfeo, L"WinBridgeManaged", nullptr, nullptr, reinterpret_cast<BYTE*>(&managed), &cb) == ERROR_SUCCESS && managed == 1) {
             RegDeleteValueW(hIfeo, L"Debugger");
+            RegDeleteValueW(hIfeo, L"UseFilter");
+            RegDeleteValueW(hIfeo, L"FilterFullPath");
             RegDeleteValueW(hIfeo, L"WinBridgeManaged");
+            deleteWholeKey = true;
         }
         RegCloseKey(hIfeo);
+    }
+    if (deleteWholeKey) {
+        RegDeleteTreeW(HKEY_LOCAL_MACHINE, ifeoPath.c_str());
     }
     HKEY hTrack = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, kAutoBridgeRegKey, 0, KEY_WRITE, &hTrack) == ERROR_SUCCESS) {
@@ -313,8 +376,28 @@ uint32_t EnableBuiltInAutoBridgeCatalog(const std::wstring& winBridgeDir) {
         { L"hx.exe", false, L"Catalog: Helix" }
     };
 
+    /* Never blindly set global IFEO over an already-installed native Win7/8.1 browser
+     * (e.g. Chrome 109 in Program Files). WinBridgeGuard & ScanDirectory use per-path
+     * UseFilter=1 for any Win10 chrome.exe/msedge.exe/brave.exe! */
+    auto HasNativeCopyInstalled = [](const wchar_t* exeName) -> bool {
+        if (_wcsicmp(exeName, L"chrome.exe") == 0) {
+            const wchar_t* probes[] = {
+                L"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+                L"C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"
+            };
+            for (const wchar_t* p : probes) {
+                if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+                    auto chk = AnalyzeExeForAutoBridge(p);
+                    if (!chk.needs_winbridge) return true;
+                }
+            }
+        }
+        return false;
+    };
+
     uint32_t ok = 0;
     for (const auto& t : kCatalog) {
+        if (HasNativeCopyInstalled(t.exe)) continue;
         std::wstring err;
         if (RegisterAutoBridgeExe(t.exe, winBridgeDir, t.isGui, t.tag, err)) {
             ++ok;
@@ -358,7 +441,7 @@ uint32_t ScanDirectoryForAutoBridge(const std::wstring& rootDir, const std::wstr
                     auto chk = AnalyzeExeForAutoBridge(full);
                     if (chk.needs_winbridge) {
                         std::wstring err;
-                        if (RegisterAutoBridgeExe(fn, winBridgeDir, chk.is_gui_app, chk.reason, err)) {
+                        if (RegisterAutoBridgeExe(fn, winBridgeDir, chk.is_gui_app, chk.reason, err, full)) {
                             ++added;
                             if (outAdded) outAdded->push_back(fn + L" (" + chk.reason + L")");
                         }
@@ -380,6 +463,11 @@ uint32_t ScanStandardInstallDirsForAutoBridge(const std::wstring& winBridgeDir,
         if (GetEnvironmentVariableW(ev, buf, MAX_PATH) > 0) {
             total += ScanDirectoryForAutoBridge(buf, winBridgeDir, 3, outAdded);
         }
+    }
+    wchar_t prof[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"USERPROFILE", prof, MAX_PATH) > 0) {
+        total += ScanDirectoryForAutoBridge(std::wstring(prof) + L"\\Desktop", winBridgeDir, 2, outAdded);
+        total += ScanDirectoryForAutoBridge(std::wstring(prof) + L"\\Downloads", winBridgeDir, 2, outAdded);
     }
     return total;
 }

@@ -20,6 +20,7 @@
 #include "winbridge/wb_common.h"
 #include "winbridge/wb_config.h"
 #include "winbridge/wb_apiset_peb.h"
+#include "common/wb_autobridge.h"
 
 static std::wstring GetOwnDirectory() {
     wchar_t buf[MAX_PATH] = {};
@@ -327,15 +328,128 @@ static int WbRunnerMain(int argc, wchar_t** argv) {
             }
         }
     }
+
+    /* WinBridge v2.3.1 Smart Native Passthrough for Auto-Bridge (--ifeo-child):
+     * If an IFEO-intercepted EXE is ALREADY native to the host OS (e.g. pre-installed
+     * Chrome 109 Subsystem 5.2 on Win8.1 with zero Win10-only imports), launch it
+     * directly with zero injection and zero OS version spoofing! */
+    if (ifeoChild && patchSubsys) {
+        auto abChk = winbridge::AnalyzeExeForAutoBridge(targetExe);
+        if (!abChk.needs_winbridge) {
+            std::wstring passCmd = L"\"" + targetExe + L"\"";
+            for (int i = targetIdx + 1; i < argc; ++i) {
+                passCmd += L" ";
+                std::wstring a = argv[i];
+                passCmd += (a.find(L' ') != std::wstring::npos) ? (L"\"" + a + L"\"") : a;
+            }
+            STARTUPINFOW psi = {}; psi.cb = sizeof(psi);
+            PROCESS_INFORMATION ppi = {};
+            std::vector<wchar_t> pmut(passCmd.begin(), passCmd.end());
+            pmut.push_back(L'\0');
+            if (CreateProcessW(targetExe.c_str(), pmut.data(), nullptr, nullptr, TRUE,
+                               CREATE_SUSPENDED | DEBUG_ONLY_THIS_PROCESS, nullptr, nullptr, &psi, &ppi)) {
+                DebugSetProcessKillOnExit(FALSE);
+                DebugActiveProcessStop(ppi.dwProcessId);
+                ResumeThread(ppi.hThread);
+                CloseHandle(ppi.hThread);
+                CloseHandle(ppi.hProcess);
+                return 0;
+            }
+        }
+    }
+
+    /* WinBridge v2.3.1 Auto Sibling-DLL Fixup for newly installed Chromium/Qt6/OBS apps:
+     * If a Win10 app dir contains an unpatched chrome.dll / msedge.dll / libobs-winrt.dll
+     * (no .wb_bak yet), automatically run winbridge-cli patch-dlls once before launch! */
+    std::wstring targetDir;
+    std::wstring targetBase = targetExe;
+    {
+        size_t sl = targetExe.find_last_of(L"\\/");
+        if (sl != std::wstring::npos) {
+            targetDir  = targetExe.substr(0, sl);
+            targetBase = targetExe.substr(sl + 1);
+        }
+    }
+    if (patchSubsys && !targetDir.empty()) {
+        auto NeedsSiblingPatch = [&](const std::wstring& dir) -> bool {
+            const wchar_t* watchDlls[] = { L"chrome.dll", L"msedge.dll", L"libobs-winrt.dll" };
+            for (const wchar_t* d : watchDlls) {
+                std::wstring p = dir + L"\\" + d;
+                if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                    GetFileAttributesW((p + L".wb_bak").c_str()) == INVALID_FILE_ATTRIBUTES) {
+                    return true;
+                }
+            }
+            /* Also check 1-level version subdirs (e.g. 159.0.8154.113\chrome.dll) */
+            WIN32_FIND_DATAW fd = {};
+            HANDLE hf = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+            if (hf != INVALID_HANDLE_VALUE) {
+                do {
+                    if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                        fd.cFileName[0] >= L'0' && fd.cFileName[0] <= L'9') {
+                        std::wstring sub = dir + L"\\" + fd.cFileName;
+                        for (const wchar_t* d : watchDlls) {
+                            std::wstring p = sub + L"\\" + d;
+                            if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                                GetFileAttributesW((p + L".wb_bak").c_str()) == INVALID_FILE_ATTRIBUTES) {
+                                FindClose(hf);
+                                return true;
+                            }
+                        }
+                    }
+                } while (FindNextFileW(hf, &fd));
+                FindClose(hf);
+            }
+            return false;
+        };
+        if (NeedsSiblingPatch(targetDir)) {
+            std::wstring cliExe = ownDir + L"\\winbridge-cli.exe";
+            if (GetFileAttributesW(cliExe.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                std::wstring pcmd = L"\"" + cliExe + L"\" patch-dlls \"" + targetDir + L"\"";
+                std::vector<wchar_t> pmut(pcmd.begin(), pcmd.end()); pmut.push_back(L'\0');
+                STARTUPINFOW psi = {}; psi.cb = sizeof(psi);
+                PROCESS_INFORMATION ppi = {};
+                if (CreateProcessW(cliExe.c_str(), pmut.data(), nullptr, nullptr, FALSE,
+                                   CREATE_NO_WINDOW, nullptr, ownDir.c_str(), &psi, &ppi)) {
+                    WaitForSingleObject(ppi.hProcess, 15000);
+                    CloseHandle(ppi.hThread);
+                    CloseHandle(ppi.hProcess);
+                }
+            }
+        }
+    }
+
     std::wstring staticFixups;
     bool isTempExe = false;
     std::wstring launchExe = PrepareExecutableForHost(targetExe, ownDir, patchSubsys, trace, staticFixups, isTempExe);
 
     std::wstring cmdLine = L"\"" + launchExe + L"\"";
+    bool hasNoSandbox = false;
     for (int i = targetIdx + 1; i < argc; ++i) {
         cmdLine += L" ";
         std::wstring a = argv[i];
+        if (a == L"--no-sandbox") hasNoSandbox = true;
         cmdLine += (a.find(L' ') != std::wstring::npos) ? (L"\"" + a + L"\"") : a;
+    }
+
+    /* WinBridge v2.3.1: Modern Chromium/Electron Win10 sandbox hits CHECK() INT3 (0x80000003)
+     * on real Win7/8.1 unless --no-sandbox is supplied. Auto-append --no-sandbox for Chromium/
+     * Electron apps on Win7/8.1 so double-clicking Chrome/Edge/Brave/VS Code opens instantly! */
+    if (patchSubsys && !hasNoSandbox) {
+        bool isChromium =
+            _wcsicmp(targetBase.c_str(), L"chrome.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"msedge.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"brave.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"vivaldi.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"opera.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"Code.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"Discord.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"Slack.exe") == 0 ||
+            _wcsicmp(targetBase.c_str(), L"Obsidian.exe") == 0 ||
+            (!targetDir.empty() && GetFileAttributesW((targetDir + L"\\chrome_elf.dll").c_str()) != INVALID_FILE_ATTRIBUTES);
+        if (isChromium) {
+            cmdLine += L" --no-sandbox";
+        }
     }
 
     SetEnvironmentVariableW(WB_ENV_TARGET_OS_W, targetOs.c_str());

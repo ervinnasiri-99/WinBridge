@@ -67,7 +67,7 @@ static void WatchFolderThread(std::wstring watchDir, std::wstring winBridgeDir) 
                         auto chk = winbridge::AnalyzeExeForAutoBridge(fullPath);
                         if (chk.needs_winbridge) {
                             std::wstring err;
-                            winbridge::RegisterAutoBridgeExe(baseName, winBridgeDir, chk.is_gui_app, chk.reason, err);
+                            winbridge::RegisterAutoBridgeExe(baseName, winBridgeDir, chk.is_gui_app, chk.reason, err, fullPath);
                         }
                     }
                 }
