@@ -28,6 +28,7 @@
 #include "winbridge/wb_common.h"
 #include "winbridge/wb_certs.h"
 #include "common/wb_config_store.h"
+#include "common/wb_autobridge.h"
 
 #define IDR_SETUP_HTML 101
 
@@ -286,7 +287,7 @@ static void RegisterHkcuShellExAndUninstall(const std::wstring& installDir, bool
         std::wstring name   = L"WinBridge v" WINBRIDGE_VERSION_STR_W L" (by Ervin)";
         std::wstring pub    = L"Ervin";
         std::wstring ver    = WINBRIDGE_VERSION_STR_W;
-        std::wstring uninst = L"cmd.exe /c rmdir /s /q \"" + installDir + L"\" & reg delete HKCU\\SOFTWARE\\WinBridge /f & reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinBridge /f";
+        std::wstring uninst = L"cmd.exe /c \"" + installDir + L"\\winbridge-cli.exe\" autobridge disable & rmdir /s /q \"" + installDir + L"\" & reg delete HKCU\\SOFTWARE\\WinBridge /f & reg delete HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\WinBridge /f";
         RegSetValueExW(hKey, L"DisplayName",     0, REG_SZ, reinterpret_cast<const BYTE*>(name.c_str()),   (DWORD)((name.size() + 1) * sizeof(wchar_t)));
         RegSetValueExW(hKey, L"Publisher",       0, REG_SZ, reinterpret_cast<const BYTE*>(pub.c_str()),    (DWORD)((pub.size() + 1) * sizeof(wchar_t)));
         RegSetValueExW(hKey, L"DisplayVersion",  0, REG_SZ, reinterpret_cast<const BYTE*>(ver.c_str()),    (DWORD)((ver.size() + 1) * sizeof(wchar_t)));
@@ -344,7 +345,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             L"wb_loader.dll", L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
             L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_d2d_dwrite.dll",
             L"wb_shellex.dll", L"WinBridgeMgr.exe", L"winbridge-cli.exe", L"winbridge-run.exe",
-            L"WinBridgeSetup.exe", L"winbridge.inf"
+            L"winbridge-runw.exe", L"WinBridgeGuard.exe", L"WinBridgeSetup.exe", L"winbridge.inf"
         };
         int copied = 0;
         for (const wchar_t* f : files) {
@@ -372,12 +373,16 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             std::wstring d = fwdDstDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
         }
-        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/14 core files + " + std::to_wstring(fwdCopied) + L"/31 Win10 forwarders (System32 untouched)... OK", false);
+        emit(68, L"[4/6] Deployed " + std::to_wstring(copied) + L"/16 core files + " + std::to_wstring(fwdCopied) + L"/31 Win10 forwarders (System32 untouched)... OK", false);
 
         RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
         int certsSynced = 0, tlsOk = 0;
         WbSyncRootCaStore(&certsSynced, &tlsOk);
-        emit(86, L"[5/6] Registered HKCU profile, ShellEx, Uninstaller & synced " + std::to_wstring(certsSynced) + L"/3 Root CAs... OK", false);
+        uint32_t abCat = winbridge::EnableBuiltInAutoBridgeCatalog(targetDir);
+        uint32_t abScan = winbridge::ScanStandardInstallDirsForAutoBridge(targetDir);
+        winbridge::SetAutoBridgeLogonGuard(targetDir, true);
+        winbridge::LaunchGuardProcess(targetDir);
+        emit(86, L"[5/6] Auto-Bridge armed (" + std::to_wstring(abCat) + L" catalog + " + std::to_wstring(abScan) + L" scanned) & synced " + std::to_wstring(certsSynced) + L"/3 Root CAs... OK", false);
 
         if (doShortcut) {
             std::wstring mgrExe = targetDir + L"\\WinBridgeMgr.exe";

@@ -33,6 +33,7 @@
 #include "winbridge/wb_design_tokens.h"
 #include "pe_scanner/wb_pe_scanner.h"
 #include "common/wb_config_store.h"
+#include "common/wb_autobridge.h"
 
 #pragma comment(linker,"\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
@@ -91,6 +92,7 @@ enum ActionId {
     ACT_SYS_SYNC_CERTS,
     ACT_SYS_REFRESH,
     ACT_SYS_OPEN_SETUP,
+    ACT_SYS_TOGGLE_AUTOBRIDGE,
 
     /* Create Profile Modal Sheet */
     ACT_MODAL_CANCEL,
@@ -862,7 +864,7 @@ static float PaintProfilesPage(Graphics& g, float colX, float colW, float y,
                 RectF(colX + 18.0f, y + 68.0f, colW - 200.0f, 21.0f), fRow, DS::TextPrimary);
     std::wstring hostStr = (g_S.hostOs == WB_HOST_WIN7_SP1) ? L"Win7 SP1"
                          : (g_S.hostOs == WB_HOST_WIN81)    ? L"Win8.1 Pro" : L"Win10/11";
-    std::wstring sysSub = hostStr + L" • " + std::to_wstring(CountInstalledForwarders()) + L"/25 Forwarder • 891 ApiSets • "
+    std::wstring sysSub = hostStr + L" • " + std::to_wstring(CountInstalledForwarders()) + L"/31 Forwarder • 891 ApiSets • "
                         + (g_S.drvLoaded ? T(L"Sürücü Aktif", L"Driver Active") : T(L"User-Mode", L"User-Mode"));
     DrawTextStr(g, sysSub, RectF(colX + 18.0f, y + 90.0f, colW - 200.0f, 18.0f), fSub, DS::TextSecondary);
     DrawPillTag(g, L"v" WINBRIDGE_VERSION_STR_W, colX + colW - 108.0f, y + 75.0f, 24.0f, fTiny, DS::PillEmeraldBg, DS::BrandEmerald);
@@ -1032,8 +1034,8 @@ static float PaintDetailPage(Graphics& g, float colX, float colW, float y,
           T(L"Hedef Windows sürümü, IFEO enjeksiyonu, Qt6 GDI & .NET NLS", L"Target Windows version, IFEO injection, Qt6 GDI & .NET NLS"),
           PAGE_SETTINGS, app.targetOs == WB_TARGET_WIN11_24H2 ? L"Win11" : L"Win10" },
         { T(L"Shim'ler ve Forwarder'lar", L"Shims & Forwarders"),
-          T(L"7 modüler Win10/11 çeviri modülü, 891 ApiSet ve 25 Win10 DLL", L"7 modular Win10/11 shims, 891 ApiSets & 25 Win10 DLLs"),
-          PAGE_SHIMS, L"7 + 25" },
+          T(L"7 modüler Win10/11 çeviri modülü, 891 ApiSet ve 31 Win10 DLL", L"7 modular Win10/11 shims, 891 ApiSets & 31 Win10 DLLs"),
+          PAGE_SHIMS, L"7 + 31" },
         { T(L"PE Bağımlılık Tarayıcı", L"PE Dependency Scanner"),
           T(L"Eksik Win10/11 dışa aktarımlarını ve Win7/8.1 skorunu gör", L"Inspect missing Win10/11 exports and Win7/8.1 score"),
           PAGE_SCANNER, nullptr },
@@ -1353,12 +1355,22 @@ static float PaintSystemPage(Graphics& g, float colX, float colW, float y,
                         + L" • vkd3d-proton: "
                         + (hasVkd3d ? T(L"Hazır", L"Ready") : T(L"Kurulabilir", L"Available"));
 
-    RectF c1(colX, y, colW, 280.0f);
+    auto ab = winbridge::QueryAutoBridgeStatus();
+    std::wstring abStr = std::wstring(ab.enabled ? T(L"Aktif — ", L"Enabled — ") : T(L"Kapalı — ", L"Off — "))
+                       + std::to_wstring(ab.managed_ifeo_cnt)
+                       + T(L" uygulama otomatik açılır • Guard: ", L" auto-bridged apps • Guard: ")
+                       + (ab.guard_running ? T(L"Çalışıyor", L"Running") : T(L"Durdu", L"Stopped"));
+
+    RectF c1(colX, y, colW, 336.0f);
     DrawCardBox(g, c1);
     Pen divPen(DS::RowDivider, 1.0f);
 
     struct SysRow { const wchar_t* k; std::wstring v; const wchar_t* pill; Color pbg; Color pfg; };
-    SysRow rows[5] = {
+    SysRow rows[6] = {
+        { T(L"Auto-Bridge (Sıfır Ayar Otomatik Algılama)", L"Auto-Bridge (Zero-Config Auto-Intercept)"), abStr,
+          ab.enabled ? T(L"Aktif", L"Armed") : T(L"Kapalı", L"Off"),
+          ab.enabled ? DS::PillEmeraldBg : DS::PillWarnBg,
+          ab.enabled ? DS::BrandEmerald  : DS::Warning },
         { T(L"Ana İşletim Sistemi", L"Host Operating System"), hostStr,
           (sizeof(void*) == 8) ? L"x64" : L"x86", DS::PillSkyBg, DS::BrandSky },
         { T(L"Kernel Sürücüsü (winbridge.sys)", L"Kernel Driver (winbridge.sys)"),
@@ -1380,35 +1392,39 @@ static float PaintSystemPage(Graphics& g, float colX, float colW, float y,
           L"v" WINBRIDGE_VERSION_STR_W, DS::PillTealBg, DS::BrandTeal }
     };
 
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 6; ++i) {
         float ry = y + i * 56.0f;
         if (i > 0) g.DrawLine(&divPen, colX + 16.0f, ry, colX + colW - 16.0f, ry);
         DrawTextStr(g, rows[i].k, RectF(colX + 18.0f, ry + 9.0f, colW - 140.0f, 20.0f), fRow, DS::TextPrimary);
         DrawTextStr(g, rows[i].v, RectF(colX + 18.0f, ry + 30.0f, colW - 140.0f, 18.0f), fSub, DS::TextSecondary);
         DrawPillTag(g, rows[i].pill, colX + colW - 108.0f, ry + 16.0f, 24.0f, fTiny, rows[i].pbg, rows[i].pfg);
     }
-    y += 300.0f;
+    y += 356.0f;
 
-    /* Quick Actions Row */
+    /* Quick Actions Row (Auto-Bridge 1-Click + Certs + Setup) */
     float bw = (colW - 20.0f) / 3.0f;
-    RectF bCert(colX, y, bw, 38.0f);
-    RectF bSetup(colX + bw + 10.0f, y, bw, 38.0f);
-    RectF bRef(colX + (bw + 10.0f) * 2.0f, y, bw, 38.0f);
+    RectF bAb(colX, y, bw, 38.0f);
+    RectF bCert(colX + bw + 10.0f, y, bw, 38.0f);
+    RectF bSetup(colX + (bw + 10.0f) * 2.0f, y, bw, 38.0f);
 
-    int hC = AddHit(bCert, ACT_SYS_SYNC_CERTS);
-    int hS = AddHit(bSetup, ACT_SYS_OPEN_SETUP);
-    int hR = AddHit(bRef, ACT_SYS_REFRESH);
+    int hAb = AddHit(bAb, ACT_SYS_TOGGLE_AUTOBRIDGE);
+    int hC  = AddHit(bCert, ACT_SYS_SYNC_CERTS);
+    int hS  = AddHit(bSetup, ACT_SYS_OPEN_SETUP);
 
-    FillRound(g, bCert, 10.0f, IsHovered(hC) ? DS::BrandTealHover : DS::BrandTeal);
-    DrawTextStr(g, T(L"2026 Sertifikalarını Eşitle", L"Sync 2026 Root CAs"), bCert, fTiny, DS::TextOnAccent, StringAlignmentCenter, StringAlignmentCenter, false);
+    FillRound(g, bAb, 10.0f, ab.enabled ? (IsHovered(hAb) ? DS::CardHover : DS::CardSurface)
+                                        : (IsHovered(hAb) ? DS::BrandTealHover : DS::BrandTeal));
+    if (ab.enabled) StrokeRound(g, bAb, 10.0f, DS::BrandEmerald, 1.0f);
+    DrawTextStr(g, ab.enabled ? T(L"Auto-Bridge Kapat", L"Disable Auto-Bridge")
+                              : T(L"Auto-Bridge Etkinleştir", L"Enable Auto-Bridge"),
+                bAb, fTiny, ab.enabled ? DS::BrandEmerald : DS::TextOnAccent, StringAlignmentCenter, StringAlignmentCenter, false);
+
+    FillRound(g, bCert, 10.0f, IsHovered(hC) ? DS::CardHover : DS::CardSurface);
+    StrokeRound(g, bCert, 10.0f, DS::BorderSubtle, 1.0f);
+    DrawTextStr(g, T(L"2026 Sertifikalarını Eşitle", L"Sync 2026 Root CAs"), bCert, fTiny, DS::TextPrimary, StringAlignmentCenter, StringAlignmentCenter, false);
 
     FillRound(g, bSetup, 10.0f, IsHovered(hS) ? DS::CardHover : DS::CardSurface);
     StrokeRound(g, bSetup, 10.0f, DS::BorderSubtle, 1.0f);
     DrawTextStr(g, T(L"Kurulum Sihirbazı", L"Setup Wizard"), bSetup, fTiny, DS::TextPrimary, StringAlignmentCenter, StringAlignmentCenter, false);
-
-    FillRound(g, bRef, 10.0f, IsHovered(hR) ? DS::CardHover : DS::CardSurface);
-    StrokeRound(g, bRef, 10.0f, DS::BorderSubtle, 1.0f);
-    DrawTextStr(g, T(L"Tanılamayı Yenile", L"Refresh Diagnostics"), bRef, fTiny, DS::TextPrimary, StringAlignmentCenter, StringAlignmentCenter, false);
     y += 58.0f;
 
     /* .wblog Diagnostics Well */
@@ -1913,6 +1929,27 @@ static void HandleAction(int action, int param) {
                 ShowToast(std::to_wstring(installed) + T(L" kök sertifika senkronize edildi.", L" root certificates synchronized."));
             } else {
                 ShowToast(T(L"Kök sertifika senkronizasyonu için Yönetici izni gerekir.", L"Administrator privilege required to sync root CAs."), true);
+            }
+            return;
+        }
+        case ACT_SYS_TOGGLE_AUTOBRIDGE: {
+            auto st = winbridge::QueryAutoBridgeStatus();
+            if (st.enabled) {
+                uint32_t rem = winbridge::DisableAllAutoBridge();
+                InvalidateRect(g_S.hwnd, nullptr, FALSE);
+                ShowToast(std::wstring(T(L"Auto-Bridge kapatıldı (", L"Auto-Bridge disabled (")) + std::to_wstring(rem) + L" IFEO).");
+            } else {
+                std::wstring dir = GetOwnDir();
+                uint32_t cat = winbridge::EnableBuiltInAutoBridgeCatalog(dir);
+                if (cat == 0) {
+                    ShowToast(T(L"Auto-Bridge için Yönetici olarak çalıştır.", L"Run as Administrator to enable Auto-Bridge."), true);
+                } else {
+                    uint32_t sc = winbridge::ScanStandardInstallDirsForAutoBridge(dir);
+                    winbridge::SetAutoBridgeLogonGuard(dir, true);
+                    winbridge::LaunchGuardProcess(dir);
+                    InvalidateRect(g_S.hwnd, nullptr, FALSE);
+                    ShowToast(std::wstring(T(L"Auto-Bridge aktif: ", L"Auto-Bridge armed: ")) + std::to_wstring(cat + sc) + T(L" uygulama hazır!", L" apps ready!"));
+                }
             }
             return;
         }

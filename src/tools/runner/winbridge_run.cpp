@@ -9,6 +9,7 @@
  */
 
 #include <windows.h>
+#include <shellapi.h>
 #include <iostream>
 #include <fstream>
 #include <sstream>
@@ -266,7 +267,7 @@ static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, const 
     return dst;
 }
 
-int wmain(int argc, wchar_t** argv) {
+static int WbRunnerMain(int argc, wchar_t** argv) {
     if (argc < 2) { PrintUsage(); return 1; }
 
     std::wstring targetOs = L"win10";
@@ -311,6 +312,21 @@ int wmain(int argc, wchar_t** argv) {
 
     std::wstring ownDir = GetOwnDirectory();
     std::wstring targetExe = argv[targetIdx];
+    /* Windows IFEO Debugger may pass an unquoted target path containing spaces
+     * (e.g. C:\Program Files\...\app.exe or DB Browser for SQLite.exe). Rejoin tokens
+     * until we match an existing file on disk, mirroring CreateProcessW behavior. */
+    if (GetFileAttributesW(targetExe.c_str()) == INVALID_FILE_ATTRIBUTES && targetIdx + 1 < argc) {
+        std::wstring joined = targetExe;
+        for (int j = targetIdx + 1; j < argc; ++j) {
+            joined += L" ";
+            joined += argv[j];
+            if (GetFileAttributesW(joined.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                targetExe = joined;
+                targetIdx = j;
+                break;
+            }
+        }
+    }
     std::wstring staticFixups;
     bool isTempExe = false;
     std::wstring launchExe = PrepareExecutableForHost(targetExe, ownDir, patchSubsys, trace, staticFixups, isTempExe);
@@ -369,7 +385,14 @@ int wmain(int argc, wchar_t** argv) {
             }
         }
     }
-    std::wstring newPath = gpuPathPrefix + ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
+    std::wstring origDirPrefix;
+    if (isTempExe) {
+        size_t sl = targetExe.find_last_of(L"\\/");
+        if (sl != std::wstring::npos) {
+            origDirPrefix = targetExe.substr(0, sl) + L";";
+        }
+    }
+    std::wstring newPath = origDirPrefix + gpuPathPrefix + ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
     SetEnvironmentVariableW(L"PATH", newPath.c_str());
 
     /* On real Win7/8.1, Qt 6.x DirectWrite queries Win10 IDWriteFactory3 and renders tofu boxes
@@ -459,3 +482,18 @@ int wmain(int argc, wchar_t** argv) {
     }
     return (int)exitCode;
 }
+
+#ifdef WB_WINDOWLESS_RUNNER
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 1;
+    int rc = WbRunnerMain(argc, argv);
+    LocalFree(argv);
+    return rc;
+}
+#else
+int wmain(int argc, wchar_t** argv) {
+    return WbRunnerMain(argc, argv);
+}
+#endif

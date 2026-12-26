@@ -31,6 +31,7 @@ jobs:
       - name: Smoke Test CLI & PE Scanner (${{ matrix.preset }})
         run: |
           .\build\${{ matrix.preset }}\bin\winbridge-cli.exe doctor
+          .\build\${{ matrix.preset }}\bin\winbridge-cli.exe autobridge status
           .\build\${{ matrix.preset }}\bin\winbridge-cli.exe scan .\build\${{ matrix.preset }}\bin\WinBridgeSetup.exe
 
       - name: Upload Build Artifacts (${{ matrix.preset }})
@@ -40,6 +41,7 @@ jobs:
           path: |
             build/${{ matrix.preset }}/bin/*.exe
             build/${{ matrix.preset }}/bin/*.dll
+            build/${{ matrix.preset }}/bin/win10_shims/*.dll
             build/${{ matrix.preset }}/bin/*.inf
             build/${{ matrix.preset }}/bin/*.sys
             LICENSE

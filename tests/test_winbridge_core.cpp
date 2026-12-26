@@ -23,6 +23,7 @@
 #include "winbridge/wb_appdb.h"
 #include "winbridge/wb_apiset_peb.h"
 #include "pe_scanner/wb_pe_scanner.h"
+#include "common/wb_autobridge.h"
 
 static int g_TestsPassed = 0;
 static int g_TestsFailed = 0;
@@ -820,6 +821,31 @@ static void Test22_GlobalLdrDllNotifAndUniversalWin10Parity() {
     WB_PASS("Test 22: Universal Win10 Parity (100% uxtheme, shcore, oleaut32, wtsapi32, dxgi, bcryptprimitives + LdrDllNotif)");
 }
 
+static void Test23_AutoBridgePeAnalyzerSafetyAndBinaries() {
+    /* Verify system-critical executables are strictly protected from IFEO interception */
+    WB_ASSERT(winbridge::IsProtectedSystemExecutable(L"explorer.exe", L"C:\\Windows\\explorer.exe"), "explorer.exe protected");
+    WB_ASSERT(winbridge::IsProtectedSystemExecutable(L"svchost.exe", L"C:\\Windows\\System32\\svchost.exe"), "svchost.exe protected");
+    WB_ASSERT(winbridge::IsProtectedSystemExecutable(L"cmd.exe", L""), "cmd.exe protected");
+    WB_ASSERT(winbridge::IsProtectedSystemExecutable(L"winbridge-run.exe", L""), "winbridge-run.exe protected");
+    WB_ASSERT(winbridge::IsProtectedSystemExecutable(L"WinBridgeGuard.exe", L""), "WinBridgeGuard.exe protected");
+    WB_ASSERT(!winbridge::IsProtectedSystemExecutable(L"chrome.exe", L"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"), "chrome.exe eligible for Auto-Bridge");
+    WB_ASSERT(!winbridge::IsProtectedSystemExecutable(L"Code.exe", L"C:\\Users\\pc\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"), "Code.exe eligible for Auto-Bridge");
+
+    /* Analyze our own test_target_app.exe cleanly without crashing */
+    auto chk = winbridge::AnalyzeExeForAutoBridge(L"test_target_app.exe");
+    WB_ASSERT(!chk.is_gui_app, "test_target_app.exe detected as console app");
+
+    /* QueryAutoBridgeStatus works safely even when not elevated */
+    auto st = winbridge::QueryAutoBridgeStatus();
+    (void)st;
+
+    /* Verify both new v2.3 Auto-Bridge binaries built & present next to test suite */
+    WB_ASSERT(GetFileAttributesW(L"winbridge-runw.exe") != INVALID_FILE_ATTRIBUTES, "winbridge-runw.exe (windowless GUI runner) present");
+    WB_ASSERT(GetFileAttributesW(L"WinBridgeGuard.exe") != INVALID_FILE_ATTRIBUTES, "WinBridgeGuard.exe (background folder watcher) present");
+
+    WB_PASS("Test 23: Auto-Bridge Zero-Config PE Analyzer, System Denylist, winbridge-runw.exe & WinBridgeGuard.exe");
+}
+
 int main() {
     std::cout << "=========================================================\n";
 #if defined(_WIN64)
@@ -851,6 +877,7 @@ int main() {
     Test20_BCryptHashKatNetPowerAnd25Forwarders();
     Test21_Dxgi16ProxyD3D12AgilityGamingShimsAnd31Forwarders();
     Test22_GlobalLdrDllNotifAndUniversalWin10Parity();
+    Test23_AutoBridgePeAnalyzerSafetyAndBinaries();
 
     std::cout << "---------------------------------------------------------\n";
     std::cout << "Result: " << g_TestsPassed << " passed, " << g_TestsFailed << " failed.\n";

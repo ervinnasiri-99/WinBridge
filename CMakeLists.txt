@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 2.2.0 LANGUAGES C CXX)
+project(WinBridge VERSION 2.3.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -463,6 +463,7 @@ add_library(wb_tools_common STATIC
     src/tools/pe_scanner/wb_pe_scanner.cpp
     src/tools/common/wb_config_store.cpp
     src/tools/common/wb_apiset_peb.cpp
+    src/tools/common/wb_autobridge.cpp
 )
 target_include_directories(wb_tools_common PUBLIC "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/tools")
 target_link_libraries(wb_tools_common PUBLIC advapi32.lib shlwapi.lib)
@@ -471,7 +472,14 @@ target_link_libraries(wb_tools_common PUBLIC advapi32.lib shlwapi.lib)
 # 5. Native Tools: Portable Runner, CLI, Zero-Bloat Win32 GUI, Shell Extension
 # =============================================================================
 add_executable(winbridge-run src/tools/runner/winbridge_run.cpp)
-target_link_libraries(winbridge-run PRIVATE wb_tools_common wb_loader advapi32.lib)
+target_link_libraries(winbridge-run PRIVATE wb_tools_common wb_loader advapi32.lib shell32.lib)
+
+add_executable(winbridge-runw WIN32 src/tools/runner/winbridge_run.cpp)
+target_compile_definitions(winbridge-runw PRIVATE WB_WINDOWLESS_RUNNER=1)
+target_link_libraries(winbridge-runw PRIVATE wb_tools_common wb_loader advapi32.lib shell32.lib)
+
+add_executable(WinBridgeGuard WIN32 src/tools/guard/winbridge_guard.cpp)
+target_link_libraries(WinBridgeGuard PRIVATE wb_tools_common advapi32.lib)
 
 add_executable(winbridge-cli src/tools/cli/winbridge_cli.cpp)
 target_link_libraries(winbridge-cli PRIVATE wb_tools_common wb_loader wb_crypto_net advapi32.lib shell32.lib)
@@ -515,7 +523,7 @@ target_link_libraries(test_winbridge_core PRIVATE
     wb_tools_common wb_loader wb_ntdll wb_kernel wb_user wb_com_winrt wb_crypto_net wb_dx wb_d2d_dwrite
     ntdll.lib kernel32.lib user32.lib ole32.lib bcrypt.lib dxgi.lib d2d1.lib dwrite.lib ws2_32.lib
 )
-add_dependencies(test_winbridge_core test_target_app winbridge-run winbridge-cli WinBridgeSetup)
+add_dependencies(test_winbridge_core test_target_app winbridge-run winbridge-runw WinBridgeGuard winbridge-cli WinBridgeSetup)
 
 add_test(NAME WinBridgeCoreAndEndToEnd COMMAND test_winbridge_core)
 set_tests_properties(WinBridgeCoreAndEndToEnd PROPERTIES WORKING_DIRECTORY "${WB_BIN_DIR}")

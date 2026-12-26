@@ -67,6 +67,7 @@ Millions of older and low-end PCs still rely on **Windows 7 SP1 (`NT 6.1`)** and
 | **Zero `System32` Patching** | Yes | Yes | Yes | **Yes (100% Non-Invasive)** |
 | **Caller-Aware Spoof (`Ctrl+S` Fix)** | No (breaks dialogs) | No (breaks dialogs) | Partial | **Yes (`comdlg32`/`shell32` safe)** |
 | **Optional PatchGuard-Safe Driver** | No | No | No | **Yes (`winbridge.sys` NT callbacks)** |
+| **Auto-Bridge (Zero-Config Double-Click)** | No (manual per-app) | No (manual per-app) | Partial | **Yes (`WinBridgeGuard.exe` + `winbridge-runw.exe`)** |
 | **VM-less Win7/8.1 Strict Test Mode** | No | No | No | **Yes (`--strict-os=win7\|win81`)** |
 
 ---
@@ -84,7 +85,12 @@ flowchart TD
     UI --> BOOT --> LDR --> SHIMS --> GPU
 ```
 
-### Core Technical Highlights (`v2.2.0` — Universal Global Win10 Layer + Proton/DXVK GPU Stack)
+### Core Technical Highlights (`v2.3.0` — Zero-Config Auto-Bridge + Universal Global Win10 Layer + Proton/DXVK GPU Stack)
+- **Zero-Config Auto-Bridge (`wb_autobridge.cpp` + `WinBridgeGuard.exe` + `winbridge-runw.exe`):**
+  - Install WinBridge once via `WinBridgeSetup.exe`, then simply install and double-click **Google Chrome**, **Edge**, **Brave**, **VS Code**, **Discord**, **Steam**, or **any brand-new unknown 2026 `.exe`** — **no manual Manager registration needed** and **zero console window flash**!
+  - Pre-arms a 42-app catalog (browsers, installers, dev runtimes, creative & gaming apps), auto-scans `Program Files` & `%LOCALAPPDATA%` via a 1ms PE analyzer (`Subsystem >= 10.0` or Win10-only DLL/API imports), and runs ultra-lightweight **`WinBridgeGuard.exe`** (`ReadDirectoryChangesW` watcher on `Program Files`, `LOCALAPPDATA`, `Downloads`, `Desktop`) to catch newly downloaded/installed Win10 EXEs in real time.
+  - 100% safe & reversible: strictly excludes protected Windows system executables (`explorer.exe`, `svchost.exe`, `cmd.exe`, etc.), tags every hook with `WinBridgeManaged=1`, uses windowless `winbridge-runw.exe` for GUI apps, and cleans up everything in one click (`winbridge-cli autobridge disable` or uninstall).
+  - Verified **live on real Windows 8.1 Pro**: RAW `chrome.exe` (9 procs, zero console), `bun 1.5.0`, `deno 2.9.10`, `fzf 0.76.0`, `bat 0.27.0`, `lazygit 0.69.0`, plus a brand-new unknown `.exe` copied into `Downloads` auto-detected by `WinBridgeGuard.exe` and launched directly!
 - **Global `LdrRegisterDllNotification` Auto-Hooker (`wb_hook_engine.c`) + Universal `api-ms-win-core-*` Static-Import Fixup (`winbridge_run.cpp`):**
   - Registers directly with `ntdll!LdrRegisterDllNotification` so **every non-system DLL loaded anywhere in any process** (delay-loads, COM, `.NET` P/Invoke, Rust `libloading`, Qt plugins, Python `.pyd`, Vulkan ICDs) is automatically hooked at load time — **zero app-specific hacks**.
   - Automatically resolves missing Win10 static imports even inside `api-ms-win-core-*` contracts (e.g. `api-ms-win-core-handle-l1-1-0.dll!CompareObjectHandles` in Rust `bat 0.27.0`), plus universal recursive `winbridge-cli patch-dlls <dir>`.

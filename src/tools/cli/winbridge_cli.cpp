@@ -15,6 +15,7 @@
 #include "winbridge/wb_ioctl.h"
 #include "pe_scanner/wb_pe_scanner.h"
 #include "common/wb_config_store.h"
+#include "common/wb_autobridge.h"
 
 static void PrintHelp() {
     std::wcout
@@ -34,7 +35,9 @@ static void PrintHelp() {
         << L"  gpu install [dxvk|dxvk-legacy|vkd3d|all]\n"
         << L"                                       Auto-fetch official DXVK / vkd3d-proton into LocalAppData\\WinBridge\\runtimes\n"
         << L"  gpu deploy <app_dir> [all|dxvk|vkd3d|clean]\n"
-        << L"                                       Deploy or remove per-app DXVK / vkd3d-proton DLLs (zero System32 touch)\n";
+        << L"                                       Deploy or remove per-app DXVK / vkd3d-proton DLLs (zero System32 touch)\n"
+        << L"  autobridge status|enable|disable|scan [dir]\n"
+        << L"                                       Zero-config automatic interception for Chrome & all Win10/11 apps\n";
 }
 
 static int CmdDoctor() {
@@ -538,6 +541,57 @@ int wmain(int argc, wchar_t** argv) {
             }
             std::wcout << L"Deployed " << copied << L" GPU translation DLL(s) (System32 untouched).\n";
             return copied > 0 ? 0 : 1;
+        }
+    } else if (cmd == L"autobridge") {
+        std::wstring sub = (argc >= 3) ? argv[2] : L"status";
+        wchar_t selfPath[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+        std::wstring ownDir(selfPath);
+        size_t sl = ownDir.find_last_of(L"\\/");
+        ownDir = (sl == std::wstring::npos) ? L"." : ownDir.substr(0, sl);
+
+        if (sub == L"status") {
+            auto st = winbridge::QueryAutoBridgeStatus();
+            std::wcout << L"=== WinBridge Auto-Bridge Status (Zero-Config Interception) ===\n"
+                       << L"Auto-Bridge Mode:     " << (st.enabled ? L"ENABLED" : L"DISABLED") << L"\n"
+                       << L"Managed IFEO Hooks:   " << st.managed_ifeo_cnt << L" executable(s)\n"
+                       << L"WinBridgeGuard.exe:   " << (st.guard_running ? L"RUNNING (live folder watcher active)" : L"STOPPED") << L"\n"
+                       << L"Windowless Runner:    "
+                       << (GetFileAttributesW((ownDir + L"\\winbridge-runw.exe").c_str()) != INVALID_FILE_ATTRIBUTES ? L"PRESENT (zero console flash)" : L"Missing") << L"\n";
+            return 0;
+        } else if (sub == L"enable") {
+            uint32_t catCnt = winbridge::EnableBuiltInAutoBridgeCatalog(ownDir);
+            std::vector<std::wstring> added;
+            uint32_t scanCnt = winbridge::ScanStandardInstallDirsForAutoBridge(ownDir, &added);
+            bool logonOk = winbridge::SetAutoBridgeLogonGuard(ownDir, true);
+            bool guardOk = winbridge::LaunchGuardProcess(ownDir);
+            std::wcout << L"[Auto-Bridge] Armed " << catCnt << L" built-in 2026 app catalog entries (Chrome, Edge, Brave, VS Code, Steam, etc.)\n"
+                       << L"[Auto-Bridge] Auto-discovered " << scanCnt << L" installed Win10/11 executable(s) in Program Files & LocalAppData.\n"
+                       << L"[Auto-Bridge] WinBridgeGuard.exe logon=" << (logonOk ? L"OK" : L"FAIL")
+                       << L" | running=" << (guardOk ? L"OK" : L"already/skip") << L"\n";
+            if (catCnt == 0) {
+                std::wcout << L"[Auto-Bridge] Note: Writing HKLM IFEO requires Administrator privileges.\n";
+                return 1;
+            }
+            return 0;
+        } else if (sub == L"scan") {
+            std::vector<std::wstring> added;
+            uint32_t cnt = 0;
+            if (argc >= 4) {
+                cnt = winbridge::ScanDirectoryForAutoBridge(argv[3], ownDir, 5, &added);
+            } else {
+                cnt = winbridge::ScanStandardInstallDirsForAutoBridge(ownDir, &added);
+            }
+            std::wcout << L"[Auto-Bridge] Scanned & armed " << cnt << L" Win10/11 executable(s):\n";
+            for (const auto& a : added) {
+                std::wcout << L"  + " << a << L"\n";
+            }
+            return 0;
+        } else if (sub == L"disable") {
+            uint32_t rem = winbridge::DisableAllAutoBridge();
+            std::wcout << L"[Auto-Bridge] Disabled. Cleanly removed " << rem
+                       << L" WinBridgeManaged IFEO hook(s) and stopped WinBridgeGuard.exe.\n";
+            return 0;
         }
     }
 
