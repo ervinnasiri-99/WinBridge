@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 1.7.0 LANGUAGES C CXX)
+project(WinBridge VERSION 2.0.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -73,38 +73,50 @@ if(MSVC)
 endif()
 
 # =============================================================================
-# 2. Six Modular Win10/11 Translation Shim DLLs
+# 2. Seven Modular Win10/11 Translation Shim DLLs
 # =============================================================================
 wb_add_shim(wb_ntdll src/shims/ntdll/wb_ntdll.def
     src/shims/ntdll/wb_ntdll.c
+    src/shims/ntdll/wb_ntdll_v2.c
 )
 target_link_libraries(wb_ntdll PRIVATE ntdll.lib wb_loader)
 
 wb_add_shim(wb_kernel src/shims/kernel/wb_kernel.def
     src/shims/kernel/wb_kernel.c
+    src/shims/kernel/wb_kernel_v2.c
 )
 target_link_libraries(wb_kernel PRIVATE ntdll.lib kernel32.lib advapi32.lib shlwapi.lib wb_loader)
 
 wb_add_shim(wb_user src/shims/user/wb_user.def
     src/shims/user/wb_user.c
+    src/shims/user/wb_user_v2.c
 )
 target_link_libraries(wb_user PRIVATE user32.lib gdi32.lib dwmapi.lib wb_loader)
 
 wb_add_shim(wb_com_winrt src/shims/com_winrt/wb_com_winrt.def
     src/shims/com_winrt/wb_com_winrt.c
+    src/shims/com_winrt/wb_com_winrt_v2.c
 )
 target_link_libraries(wb_com_winrt PRIVATE ole32.lib oleaut32.lib uuid.lib shell32.lib advapi32.lib wb_loader)
 
 wb_add_shim(wb_crypto_net src/shims/crypto_net/wb_crypto_net.def
     src/shims/crypto_net/wb_crypto_net.c
+    src/shims/crypto_net/wb_crypto_net_v2.c
+    src/shims/crypto_net/wb_afunix.c
     src/shims/crypto_net/wb_certs.c
 )
 target_link_libraries(wb_crypto_net PRIVATE bcrypt.lib crypt32.lib winhttp.lib ws2_32.lib advapi32.lib wb_loader)
 
 wb_add_shim(wb_dx src/shims/dx/wb_dx.def
     src/shims/dx/wb_dx.c
+    src/shims/dx/wb_dx_v2.c
 )
 target_link_libraries(wb_dx PRIVATE dxgi.lib d3d11.lib ole32.lib uuid.lib wb_loader)
+
+wb_add_shim(wb_d2d_dwrite src/shims/d2d_dwrite/wb_d2d_dwrite.def
+    src/shims/d2d_dwrite/wb_d2d_dwrite.cpp
+)
+target_link_libraries(wb_d2d_dwrite PRIVATE d2d1.lib dwrite.lib ole32.lib uuid.lib wb_loader)
 
 # =============================================================================
 # 2b. Win10-Only Static Import Pure-Forwarder DLLs (bin/win10_shims/)
@@ -275,6 +287,73 @@ wb_add_forwarder(wb_fwd_file122   api-ms-win-core-file-l1-2-2 kernel32
     SetFileApisToOEM
     GetCompressedFileSizeW
 )
+# Standalone Win10-only non-ApiSet DLLs (v2.0 — 25 total in win10_shims/)
+wb_add_forwarder(wb_fwd_win32u    win32u    wb_user
+    GetDpiForSystem
+    GetDpiForWindow
+    GetAwarenessFromDpiAwarenessContext
+    GetThreadDpiAwarenessContext
+    GetWindowDpiAwarenessContext
+    SetProcessDpiAwarenessContext
+    SetThreadDpiAwarenessContext
+    IsValidDpiAwarenessContext
+    AreDpiAwarenessContextsEqual
+    GetDpiAwarenessContextForProcess
+    GetSystemDpiForProcess
+    GetThreadDpiHostingBehavior
+    SetThreadDpiHostingBehavior
+)
+wb_add_forwarder(wb_fwd_d3d12core d3d12core wb_dx
+    D3D12CreateDevice
+    D3D12GetDebugInterface
+    D3D12SerializeRootSignature
+    D3D12SerializeVersionedRootSignature
+)
+wb_add_forwarder(wb_fwd_icuin     icuin     wb_kernel
+    u_getVersion
+    uloc_getDefault
+    ucnv_getDefaultName
+)
+wb_add_forwarder(wb_fwd_wintypes  WinTypes  wb_com_winrt
+    RoResolveNamespace
+    RoGetMetaDataFile
+    RoParseTypeName
+    WindowsCreateString
+    WindowsDeleteString
+)
+wb_add_forwarder(wb_fwd_coreui    CoreUIComponents wb_com_winrt
+    CreateDispatcherQueueController
+    RoGetActivationFactory
+)
+wb_add_forwarder(wb_fwd_twinapi   twinapi.appcore wb_com_winrt
+    RoGetActivationFactory
+    RoActivateInstance
+)
+wb_add_forwarder(wb_fwd_kappcore  kernel.appcore wb_kernel
+    GetCurrentPackageFullName
+    GetCurrentPackageFamilyName
+    GetCurrentPackageId
+    AppPolicyGetProcessTerminationMethod
+    AppPolicyGetThreadInitializationType
+    AppPolicyGetWindowingModel
+    AppPolicyGetClrCompat
+)
+wb_add_forwarder(wb_fwd_amsi      amsi      wb_crypto_net
+    AmsiInitialize
+    AmsiUninitialize
+    AmsiOpenSession
+    AmsiCloseSession
+    AmsiScanBuffer
+    AmsiScanString
+)
+wb_add_forwarder(wb_fwd_wldp      wldp      wb_crypto_net
+    WldpQueryDynamicCodeTrust
+    WldpIsClassInApprovedList
+)
+wb_add_forwarder(wb_fwd_edputil   edputil   wb_crypto_net
+    EdpGetContextForWindow
+    EdpFreeContext
+)
 
 # =============================================================================
 # 3. Optional PatchGuard-Safe Companion Kernel Driver (winbridge.sys)
@@ -332,6 +411,7 @@ configure_file(src/driver/winbridge.inf "${WB_BIN_DIR}/winbridge.inf" COPYONLY)
 add_library(wb_tools_common STATIC
     src/tools/pe_scanner/wb_pe_scanner.cpp
     src/tools/common/wb_config_store.cpp
+    src/tools/common/wb_apiset_peb.cpp
 )
 target_include_directories(wb_tools_common PUBLIC "${CMAKE_SOURCE_DIR}/include" "${CMAKE_SOURCE_DIR}/src/tools")
 target_link_libraries(wb_tools_common PUBLIC advapi32.lib shlwapi.lib)
@@ -381,8 +461,8 @@ target_link_libraries(test_target_app PRIVATE kernel32.lib ntdll.lib)
 
 add_executable(test_winbridge_core tests/test_winbridge_core.cpp)
 target_link_libraries(test_winbridge_core PRIVATE
-    wb_tools_common wb_loader wb_ntdll wb_kernel wb_user wb_com_winrt wb_crypto_net wb_dx
-    ntdll.lib kernel32.lib user32.lib ole32.lib bcrypt.lib dxgi.lib
+    wb_tools_common wb_loader wb_ntdll wb_kernel wb_user wb_com_winrt wb_crypto_net wb_dx wb_d2d_dwrite
+    ntdll.lib kernel32.lib user32.lib ole32.lib bcrypt.lib dxgi.lib d2d1.lib dwrite.lib ws2_32.lib
 )
 add_dependencies(test_winbridge_core test_target_app winbridge-run winbridge-cli WinBridgeSetup)
 

@@ -75,25 +75,27 @@ Millions of older and low-end PCs still rely on **Windows 7 SP1 (`NT 6.1`)** and
 
 ```mermaid
 flowchart TD
-    UI["WinBridgeSetup.exe (338.5 KB) • WinBridgeMgr.exe (387.5 KB)\nwinbridge-cli.exe • winbridge-run.exe • wb_shellex.dll"]
-    ACT["Per-App IFEO / Portable Runner\n+ Optional PatchGuard-Safe winbridge.sys"]
-    LDR["wb_loader.dll (57 KB, Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • API Set v6 • Live IAT Redirector • Caller-Aware Spoof"]
-    SHIMS["Six Modular Win10/11 Shims (x64 & x86)\nwb_ntdll • wb_kernel • wb_user • wb_com_winrt • wb_crypto_net • wb_dx"]
+    UI["WinBridgeSetup.exe • WinBridgeMgr.exe (Bottles UI + Design System v1.0)\nwinbridge-cli.exe (PE Scanner + BYOD DXVK/vkd3d-proton) • winbridge-run.exe"]
+    BOOT["Suspended Boot: In-Memory PEB->ApiSetMap Expander (Win7 v2 / Win8.1 v4)\n1,284+ Live Contracts (+782 Win10 Contracts) • Zero System32 Touch"]
+    LDR["wb_loader.dll (Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • 891 ApiSet v6 • Lazy D2D1/DWrite/AF_UNIX Trampolines • Caller-Aware Spoof"]
+    SHIMS["Seven Modular Clean-Room Shims (300+ Win10/11 APIs, 100% kernel32 Parity)\nwb_ntdll • wb_kernel • wb_user • wb_d2d_dwrite (ID2D1Factory7 / IDWriteFactory5)\nwb_com_winrt • wb_crypto_net (Real AF_UNIX + BCryptHash) • wb_dx (+ 25 Win10 DLLs)"]
 
-    UI --> ACT --> LDR --> SHIMS
+    UI --> BOOT --> LDR --> SHIMS
 ```
 
-### Core Technical Highlights
-- **OS-Delta Engine (`NT 6.1 → NT 6.3 → NT 10.0`):** On Windows 8.1, native `NT 6.3` APIs (`WaitOnAddress`, `GetSystemTimePreciseAsFileTime`, `combase`, `DXGI 1.3`, `WinRT v1`) pass straight through untouched while only the `6.3 → 10.0` delta activates.
+### Core Technical Highlights (`v2.0.0`)
+- **In-Memory `PEB->ApiSetMap` Expander (`wb_apiset_peb.cpp`):** Synthesizes an expanded native `v2` (Win7) / `v4` (Win8.1) `ApiSetMap` directly inside every suspended child process before `ntdll!LdrInitializeThunk` runs — expanding Windows 8.1 live from **502 → 1,284 contracts (+782 Win10 contracts)** with zero `System32` modifications.
+- **OS-Delta Engine (`NT 6.1 → NT 6.3 → NT 10.0`):** On Windows 8.1, native `NT 6.3` APIs pass straight through untouched while only the `6.3 → 10.0` delta activates.
 - **Caller-Aware Version Spoofing:** Application modules see Windows 10 22H2 (`10.0.19045`) or Windows 11 24H2 (`10.0.26100`), while Windows UI/Shell DLLs (`comdlg32.dll`, `shell32.dll`, `uxtheme.dll`) see the true host OS—permanently fixing Chromium/Electron File Open/Save (`Ctrl+S`) crashes.
-- **Pure `ntdll`-Only Early Loader (`57 KB`):** `wb_loader.dll` has zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection.
-- **Six Modular Shims:**
-  - `wb_ntdll.dll`: `RtlAddGrowableFunctionTable`/`Grow`/`Delete` (**.NET 8–11 CoreCLR**), `RtlGetSystemTimePrecise`, `NtAlertThreadByThreadId`, WNF state store, `NtTestAlert` (Cygwin/MSYS2), `NtCreateSectionEx`.
-  - `wb_kernel.dll`: `VirtualAlloc2` (`MEM_RESERVE_PLACEHOLDER`/`MEM_REPLACE_PLACEHOLDER`), `WaitOnAddress`, `SetThreadDescription`/`GetThreadDescription`, ConPTY (`CreatePseudoConsole`), `DiscardVirtualMemory`/`OfferVirtualMemory`, `GetProductInfo`, `AddDllDirectory`, unpackaged AppModel (`APPMODEL_ERROR_NO_PACKAGE`), `icu.dll` exports.
-  - `wb_user.dll`: Per-Monitor DPI v2 (`SetProcessDpiAwarenessContext`, `SetThreadDpiAwarenessContext`, `GetDpiForWindow/System`, `GetScaleFactorForMonitor`), Pointer APIs, `UiaDisconnectProvider/AllProviders`, `DwmSetWindowAttribute` dark-mode handler.
-  - `wb_com_winrt.dll`: Complete `HSTRING` & `HSTRING_BUFFER` runtime (32-bit CEF / Ubisoft / Electron), `RoGetActivationFactory`, `RoGetAgileReference`, desktop WinRT `UISettings`, `Language`, `Clipboard`, `ToastNotificationManager`, `SystemMediaTransportControls`.
-  - `wb_crypto_net.dll`: `BCRYPT_HASH_REUSABLE_FLAG` CNG emulation (**.NET 8–11 crypto**), `ProcessPrng` (**Go & Rust**), `WinHttpWebSocket*`, `webauthn.dll` (**Discord / Passkeys**), `SCH_CREDENTIALS v5 → v4` TLS 1.3 bridge, and 2026 Root CA Store auditor.
-  - `wb_dx.dll`: Real DXGI-backed `DXCoreCreateAdapterFactory`, `CreateDirect3D11DeviceFromDXGIDevice` (**Rust**), `DCompositionCreateDevice2/3`, BYOD Win8.1 `dxgi.dll` router, `D3D12CreateDevice` (`WDDM2Win7` / `vkd3d-proton` / `D3D12On7` / clean fallback), `XAudio2Create`.
+- **Pure `ntdll`-Only Early Loader (`wb_loader.dll`):** Zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection, with zero-LoaderLock lazy trampolines for Direct2D 1.3, DirectWrite 5, and `AF_UNIX`.
+- **Seven Modular Shims (300+ Win10/11 Exports):**
+  - `wb_ntdll.dll`: `RtlAddGrowableFunctionTable`, `NtAllocateVirtualMemoryEx`, `NtMapViewOfSectionEx`, `NtCompareObjects`, `NtQueryDirectoryFileEx`, `NtCopyFileChunk`, `RtlAreLongPathsEnabled`, `RtlConvertSRWLockExclusiveToShared`, `RtlCapabilityCheck`, `LdrControlFlowGuardEnforced`, WNF, `NtAlertThreadByThreadId`.
+  - `wb_kernel.dll`: **100% `kernel32.dll` Windows 10 22H2 export parity** — all 7 `AppPolicyGet*`, all 5 `CpuSets`, `GetDiskSpaceInformationW/A`, `GeoNames`, `GetTempPath2W/A`, `MapViewOfFileNuma2`, `IsUserCetAvailableInEnvironment`, `QueueUserAPC2`, `InitializeContext2`, `IsWow64GuestMachineSupported`, `ReadDirectoryChangesExW`, `CreateFileMapping2`, all 8 `WerRegister*`, complete 20-function `PathCch*` suite, `VirtualAlloc2`, `WaitOnAddress`, ConPTY, AppModel, `icu.dll`.
+  - `wb_user.dll`: Complete Per-Monitor DPI v2 & Dialog/Thread/Process Hosting suite, **UxTheme Dark Mode undocumented ordinals (`#132–#138`)**, `ShCore` container/DPI APIs, `DwmSetWindowAttribute`, `UiaRaiseNotificationEvent`/`ChangesEvent`.
+  - `wb_d2d_dwrite.dll`: Clean-room COM inheritance proxies upgrading native Win7/8.1 Direct2D & DirectWrite to **`ID2D1Factory3..7`** (+ `D2D1GetGradientMeshInteriorPointsFromCoonsPatch`) and **`IDWriteFactory3..5`** (incl. WOFF/WOFF2 container detection) — passes **Paint.NET 5.2**'s `D2D1.CreateFactory7` gate live on real Windows 8.1 Pro!
+  - `wb_com_winrt.dll`: Complete `HSTRING`/`HSTRING_BUFFER` + `TrimStart`/`TrimEnd`, `RoResolveNamespace`, `RoGetMetaDataFile`, `RoParseTypeName`, `RoGetActivationFactory`, `CoRegisterDeviceCatalog`, `CreateDispatcherQueueController`, desktop WinRT factories.
+  - `wb_crypto_net.dll`: Real **Named-Pipe `AF_UNIX` Unix-Domain Socket Bridge**, **`BCryptHash`** (100% `bcrypt.dll` Win10 parity), `BCRYPT_HASH_REUSABLE_FLAG`, `ProcessPrng`, WinHTTP WebSocket & ProxyEx, `webauthn.dll`, `GetNetworkConnectivityHint`, `DnsService*`, `PowerRegisterForEffectivePowerModeNotifications`, `AMSI`/`WLDP`/`EDPUtil`, TLS 1.3 bridge & 2026 Root CA sync.
+  - `wb_dx.dll`: Real DXGI-backed `DXCore`, `D3D11On12CreateDevice`, `CreateDirect3D11SurfaceFromDXGISurface`, `DCompositionCreateDevice2/3` + MouseDrag/Wheel, `D3D12CreateDevice`, `MFTEnum2`/`MFCreateDXGIDeviceManager`, `XAudio2Create`, plus **BYOD `DXVK` / `vkd3d-proton`** (`winbridge-cli dxvk status|deploy`).
 - **Curated AppDB (`wb_appdb.h`) & Service Redirect:** Pre-tuned compatibility profiles for Chrome, Edge, Firefox, Discord, Spotify, VSCode, Steam, Photoshop (`NoDWrite`), Kdenlive, Dolphin, PCSX2, and Blender.
 
 ---
@@ -110,7 +112,7 @@ flowchart TD
 | **FFmpeg `9.1` Full (`ffmpeg.exe`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Auto Static-Import Fixup (`KERNEL32!SetThreadDescription`) bypassed `0xC0000139` cleanly | **PASS (`Exit 0`)** |
 | **Root CA Sync (`certs sync`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | SHA-256 pinned `ISRG Root X1`, `Google GTS Root R1`, `DigiCert G2` + Schannel TLS 1.2 | **PASS (3/3 OK)** |
 | **`WinBridgeSetup.exe` Real Install** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | 13 core files + 8 Win10 forwarders + Desktop/Start Menu `.lnk` + HKCU ShellEx + Uninstaller | **PASS (`Exit 0`)** |
-| **WinBridge CTest Suite (`x64` & `x86`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | All 6 Shims + Loader + Live IAT Redirect | **12 / 12 PASS (both)** |
+| **WinBridge CTest Suite (`x64` & `x86`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | All 7 Shims + `PEB->ApiSetMap` (`1,284` contracts) + `ID2D1Factory7`/`IDWriteFactory5` + `AF_UNIX` + `BCryptHash` + 25 Forwarders | **20 / 20 PASS (both)** |
 | **Git `2.56.1` (`git.exe`)** | Live `--strict-os=win7` | 84 imports (55 bridged) | **PASS (`Exit 0`, 100%)** |
 | **PowerShell `5.1` (Subsys 10.0)** | Live `--strict-os=win7` | 131 imports | **PASS (`Exit 0`, 100%)** |
 | **300 Real Windows EXEs Mass Benchmark** | `scripts/mass_benchmark.ps1` | 299/300 (99.7%) ≥ 95% • 291/300 (97.0%) at 100% | **99.96% Avg Coverage** |
@@ -122,8 +124,8 @@ flowchart TD
 | Binary | Size (`x64`) | Role |
 | :--- | :---: | :--- |
 | `wb_loader.dll` | **57 KB** | Early native `ntdll`-only core loader + Static-Import Fixup Engine + VEH Tracer |
-| `wb_ntdll.dll` / `wb_kernel.dll` / `wb_user.dll` / `wb_com_winrt.dll` / `wb_crypto_net.dll` / `wb_dx.dll` | **103.5–140 KB each** | Modular Win10/11 translation shims |
-| `win10_shims/*.dll` (`dxcore`, `d3d12`, `webauthn`, `icu`, `icuuc`, `CoreMessaging`, `realtime`, `xaudio2_9`, `version`, `libraryloader`, `heap-l2`, `kernel32-legacy-ansi`, `security-systemfunctions`, `ntuser-sysparams`, `core-file-l1-2-2`) | **2.5–3.5 KB each** | **15** pure-forwarder Win10-only DLLs (prevent `0xC0000135`/`0xC0000138`) |
+| `wb_ntdll` / `wb_kernel` / `wb_user` / `wb_d2d_dwrite` / `wb_com_winrt` / `wb_crypto_net` / `wb_dx` | **104–165 KB each** | **7** modular Win10/11 shims (**300+ exports**, 100% `kernel32` & `bcrypt` parity) |
+| `win10_shims/*.dll` (`win32u`, `dxcore`, `d3d12`, `d3d12core`, `WinTypes`, `CoreMessaging`, `CoreUIComponents`, `twinapi.appcore`, `kernel.appcore`, `webauthn`, `icu/icuuc/icuin`, `xaudio2_9`, `amsi`, `wldp`, `edputil` + 8 ApiSet forwarders) | **2.5–3.5 KB each** | **25** standalone Win10 DLLs (plus **1,284+** contracts via in-memory `PEB->ApiSetMap`) |
 | `WinBridgeSetup.exe` | **512 KB** | 10-step fullscreen Liquid Glass Setup Wizard + embedded 7-res `.ico` |
 | `WinBridgeMgr.exe` | **641 KB** | Bottles-style Native C++20/GDI+ Manager (Design System v1.0 + 7-res `.ico`) |
 | `winbridge-cli.exe` / `winbridge-run.exe` | **403 KB / 319 KB** | CLI Doctor, Scanner, Service Redirect & Portable Runner |

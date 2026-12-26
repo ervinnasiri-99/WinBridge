@@ -342,8 +342,8 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
         std::wstring srcDir = GetOwnDir();
         const wchar_t* files[] = {
             L"wb_loader.dll", L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
-            L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_shellex.dll",
-            L"WinBridgeMgr.exe", L"winbridge-cli.exe", L"winbridge-run.exe",
+            L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_d2d_dwrite.dll",
+            L"wb_shellex.dll", L"WinBridgeMgr.exe", L"winbridge-cli.exe", L"winbridge-run.exe",
             L"WinBridgeSetup.exe", L"winbridge.inf"
         };
         int copied = 0;
@@ -355,8 +355,10 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
         std::wstring fwdDstDir = targetDir + L"\\win10_shims";
         SHCreateDirectoryExW(nullptr, fwdDstDir.c_str(), nullptr);
         const wchar_t* fwdFiles[] = {
-            L"dxcore.dll", L"d3d12.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll",
-            L"CoreMessaging.dll", L"api-ms-win-core-realtime-l1-1-1.dll", L"xaudio2_9.dll",
+            L"dxcore.dll", L"d3d12.dll", L"d3d12core.dll", L"webauthn.dll", L"icu.dll", L"icuuc.dll", L"icuin.dll",
+            L"CoreMessaging.dll", L"CoreUIComponents.dll", L"WinTypes.dll", L"twinapi.appcore.dll", L"kernel.appcore.dll",
+            L"win32u.dll", L"amsi.dll", L"wldp.dll", L"edputil.dll",
+            L"api-ms-win-core-realtime-l1-1-1.dll", L"xaudio2_9.dll",
             L"api-ms-win-core-version-l1-1-1.dll", L"api-ms-win-core-libraryloader-l1-2-1.dll",
             L"api-ms-win-core-heap-l2-1-0.dll", L"api-ms-win-core-kernel32-legacy-ansi-l1-1-0.dll",
             L"api-ms-win-security-systemfunctions-l1-1-0.dll", L"api-ms-win-ntuser-sysparams-l1-1-0.dll",
@@ -368,7 +370,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             std::wstring d = fwdDstDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
         }
-        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/13 core files + " + std::to_wstring(fwdCopied) + L"/15 Win10 forwarders (System32 untouched)... OK", false);
+        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/14 core files + " + std::to_wstring(fwdCopied) + L"/25 Win10 forwarders (System32 untouched)... OK", false);
 
         RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
         int certsSynced = 0, tlsOk = 0;

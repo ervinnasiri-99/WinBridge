@@ -409,6 +409,39 @@ int wmain(int argc, wchar_t** argv) {
         }
         std::wcout << L"Done. " << (restore ? L"Restored " : L"Patched ") << total << L" DLL(s).\n";
         return 0;
+    } else if (cmd == L"dxvk" && argc >= 3) {
+        std::wstring sub = argv[2];
+        wchar_t selfPath[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
+        std::wstring ownDir(selfPath);
+        size_t sl = ownDir.find_last_of(L"\\/");
+        ownDir = (sl == std::wstring::npos) ? L"." : ownDir.substr(0, sl);
+        std::wstring byodDir = (argc >= 5) ? argv[4] : (ownDir + L"\\byod_gpu");
+        const wchar_t* gpuDlls[] = { L"d3d9.dll", L"d3d10core.dll", L"d3d11.dll", L"dxgi.dll", L"d3d12.dll", L"d3d12core.dll" };
+        if (sub == L"status") {
+            std::wcout << L"WinBridge BYOD DXVK / vkd3d-proton directory: " << byodDir << L"\n";
+            int found = 0;
+            for (const wchar_t* f : gpuDlls) {
+                bool ok = (GetFileAttributesW((byodDir + L"\\" + f).c_str()) != INVALID_FILE_ATTRIBUTES);
+                std::wcout << L"  " << f << L": " << (ok ? L"READY" : L"not staged (drop official DXVK/vkd3d-proton build here)") << L"\n";
+                if (ok) ++found;
+            }
+            std::wcout << L"Total staged BYOD GPU DLLs: " << found << L"/6\n";
+            return 0;
+        } else if (sub == L"deploy" && argc >= 4) {
+            std::wstring dstDir = argv[3];
+            int copied = 0;
+            for (const wchar_t* f : gpuDlls) {
+                std::wstring s = byodDir + L"\\" + f;
+                if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                    CopyFileW(s.c_str(), (dstDir + L"\\" + f).c_str(), FALSE)) {
+                    std::wcout << L"  [BYOD GPU] Deployed " << f << L" -> " << dstDir << L"\n";
+                    ++copied;
+                }
+            }
+            std::wcout << L"Deployed " << copied << L" BYOD DXVK/vkd3d-proton DLL(s) (System32 untouched).\n";
+            return copied > 0 ? 0 : 1;
+        }
     }
 
     PrintHelp();

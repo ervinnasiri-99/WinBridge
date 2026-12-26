@@ -60,9 +60,10 @@ static const wchar_t* const kShimDllNames[] = {
     L"wb_user.dll",
     L"wb_com_winrt.dll",
     L"wb_crypto_net.dll",
-    L"wb_dx.dll"
+    L"wb_dx.dll",
+    L"wb_d2d_dwrite.dll"
 };
-#define WB_SHIM_COUNT 6
+#define WB_SHIM_COUNT 7
 static HMODULE g_LoadedShims[WB_SHIM_COUNT] = { 0 };
 
 /* APIs that DO NOT exist natively on Windows 7 SP1 (NT 6.1) */
@@ -203,21 +204,29 @@ static int WbMapDllToShimW(const wchar_t* dllName, wchar_t* outShim, uint32_t ou
 
     if (WbWcsICmp(base, L"dxcore.dll") == 0 || WbWcsICmp(base, L"dxcore") == 0 ||
         WbWcsICmp(base, L"d3d12.dll") == 0  || WbWcsICmp(base, L"d3d12") == 0  ||
+        WbWcsICmp(base, L"d3d12core.dll") == 0 ||
         WbWcsICmp(base, L"dcomp.dll") == 0  || WbWcsICmp(base, L"dcomp") == 0  ||
         WbWcsICmp(base, L"xaudio2_9.dll") == 0 || WbWcsICmp(base, L"xaudio2_8.dll") == 0) {
         WbWcsCopy(outShim, outChars, L"wb_dx.dll");
         return 1;
     }
-    if (WbWcsICmp(base, L"bcryptprimitives.dll") == 0 || WbWcsICmp(base, L"webauthn.dll") == 0) {
+    if (WbWcsICmp(base, L"bcryptprimitives.dll") == 0 || WbWcsICmp(base, L"webauthn.dll") == 0 ||
+        WbWcsICmp(base, L"amsi.dll") == 0 || WbWcsICmp(base, L"wldp.dll") == 0 || WbWcsICmp(base, L"edputil.dll") == 0) {
         WbWcsCopy(outShim, outChars, L"wb_crypto_net.dll");
         return 1;
     }
-    if (WbWcsICmp(base, L"icu.dll") == 0 || WbWcsICmp(base, L"icuuc.dll") == 0) {
+    if (WbWcsICmp(base, L"icu.dll") == 0 || WbWcsICmp(base, L"icuuc.dll") == 0 ||
+        WbWcsICmp(base, L"icuin.dll") == 0 || WbWcsICmp(base, L"kernel.appcore.dll") == 0) {
         WbWcsCopy(outShim, outChars, L"wb_kernel.dll");
         return 1;
     }
-    if (WbWcsICmp(base, L"coremessaging.dll") == 0) {
+    if (WbWcsICmp(base, L"coremessaging.dll") == 0 || WbWcsICmp(base, L"coreuicomponents.dll") == 0 ||
+        WbWcsICmp(base, L"wintypes.dll") == 0 || WbWcsICmp(base, L"twinapi.appcore.dll") == 0) {
         WbWcsCopy(outShim, outChars, L"wb_com_winrt.dll");
+        return 1;
+    }
+    if (WbWcsICmp(base, L"win32u.dll") == 0) {
+        WbWcsCopy(outShim, outChars, L"wb_user.dll");
         return 1;
     }
     if (WbWcsICmp(base, L"uiautomationcore.dll") == 0 || WbWcsICmp(base, L"shcore.dll") == 0) {
@@ -423,7 +432,37 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
     }
 
     FARPROC nativeFn = g_OrigGetProcAddress ? g_OrigGetProcAddress(hModule, lpProcName) : NULL;
+    /* Direct2D 1.3 (ID2D1Factory3..7) & DirectWrite 3..5 COM upgrade proxy on Win7/Win8.1 */
+    if (isName && g_WbHostOs != WB_HOST_WIN10_PLUS) {
+        if (WbStrICmpA(lpProcName, "D2D1CreateFactory") == 0 || WbStrICmpA(lpProcName, "DWriteCreateFactory") == 0) {
+            if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+                HMODULE hD2dShim = WbLoadShimByIndex(6); /* wb_d2d_dwrite.dll */
+                void* pProxy = hD2dShim ? WbGetModuleExportA(hD2dShim, lpProcName) : NULL;
+                g_HookReentrant = 0;
+                if (pProxy) return (FARPROC)pProxy;
+            }
+        }
+    }
     if (nativeFn) return nativeFn;
+
+    /* UxTheme Windows 10 Dark Mode undocumented ordinals (#132-#138) on Win7/8.1 */
+    if (!isName && lpProcName != NULL && g_WbHostOs != WB_HOST_WIN10_PLUS) {
+        ULONG_PTR ord = (ULONG_PTR)lpProcName;
+        if (ord >= 132 && ord <= 138 && hModule == WbFindLoadedModuleW(L"uxtheme.dll")) {
+            const char* darkName = NULL;
+            if (ord == 132) darkName = "ShouldAppsUseDarkMode";
+            else if (ord == 133) darkName = "AllowDarkModeForWindow";
+            else if (ord == 135) darkName = "SetPreferredAppMode";
+            else if (ord == 136) darkName = "FlushMenuThemes";
+            else if (ord == 138) darkName = "ShouldSystemUseDarkMode";
+            if (darkName && _InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+                HMODULE hUserShim = WbLoadShimByIndex(2); /* wb_user.dll */
+                void* fn = hUserShim ? WbGetModuleExportA(hUserShim, darkName) : NULL;
+                g_HookReentrant = 0;
+                if (fn) return (FARPROC)fn;
+            }
+        }
+    }
 
     /* 2. Normal Fallback on Real Win7/Win8.1: if native DLL lacks the export, serve from WinBridge shims.
      * Note: Skip dynamic GetProcAddress redirection for VirtualAlloc2/MapViewOfFile3 on real Win7/8.1
@@ -920,6 +959,82 @@ static PVOID WbResolveKernelExport(const char* name) {
     return fn;
 }
 
+/* Lazy zero-LoaderLock trampolines for D2D1 1.3, DWrite 5 & AF_UNIX (never load DLLs inside DllMain!) */
+static LONG WINAPI WbLazyD2D1CreateFactory(DWORD type, const void* riid, const void* opts, void** out) {
+    typedef LONG (WINAPI *PFN_D2D)(DWORD, const void*, const void*, void**);
+    HMODULE h = WbLoadShimByIndex(6);
+    PFN_D2D fn = h ? (PFN_D2D)WbGetModuleExportA(h, "D2D1CreateFactory") : NULL;
+    return fn ? fn(type, riid, opts, out) : (LONG)0x80004001L;
+}
+static LONG WINAPI WbLazyDWriteCreateFactory(DWORD type, const void* riid, void** out) {
+    typedef LONG (WINAPI *PFN_DW)(DWORD, const void*, void**);
+    HMODULE h = WbLoadShimByIndex(6);
+    PFN_DW fn = h ? (PFN_DW)WbGetModuleExportA(h, "DWriteCreateFactory") : NULL;
+    return fn ? fn(type, riid, out) : (LONG)0x80004001L;
+}
+static ULONG_PTR WINAPI WbLazySocket(int af, int type, int proto) {
+    typedef ULONG_PTR (WINAPI *PFN_S)(int, int, int);
+    HMODULE h = WbLoadShimByIndex(4);
+    PFN_S fn = h ? (PFN_S)WbGetModuleExportA(h, "WbAfUnixSocket") : NULL;
+    return fn ? fn(af, type, proto) : (ULONG_PTR)-1;
+}
+static ULONG_PTR WINAPI WbLazyWSASocketW(int af, int type, int proto, void* info, DWORD g, DWORD flags) {
+    typedef ULONG_PTR (WINAPI *PFN_WS)(int, int, int, void*, DWORD, DWORD);
+    HMODULE h = WbLoadShimByIndex(4);
+    PFN_WS fn = h ? (PFN_WS)WbGetModuleExportA(h, "WbAfUnixWSASocketW") : NULL;
+    return fn ? fn(af, type, proto, info, g, flags) : (ULONG_PTR)-1;
+}
+static int WINAPI WbLazyBind(ULONG_PTR s, const void* n, int l) {
+    typedef int (WINAPI *PFN_B)(ULONG_PTR, const void*, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_B fn = h ? (PFN_B)WbGetModuleExportA(h, "WbAfUnixBind") : NULL;
+    return fn ? fn(s, n, l) : -1;
+}
+static int WINAPI WbLazyListen(ULONG_PTR s, int b) {
+    typedef int (WINAPI *PFN_L)(ULONG_PTR, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_L fn = h ? (PFN_L)WbGetModuleExportA(h, "WbAfUnixListen") : NULL;
+    return fn ? fn(s, b) : -1;
+}
+static ULONG_PTR WINAPI WbLazyAccept(ULONG_PTR s, void* a, int* l) {
+    typedef ULONG_PTR (WINAPI *PFN_A)(ULONG_PTR, void*, int*);
+    HMODULE h = WbLoadShimByIndex(4); PFN_A fn = h ? (PFN_A)WbGetModuleExportA(h, "WbAfUnixAccept") : NULL;
+    return fn ? fn(s, a, l) : (ULONG_PTR)-1;
+}
+static int WINAPI WbLazyConnect(ULONG_PTR s, const void* n, int l) {
+    typedef int (WINAPI *PFN_C)(ULONG_PTR, const void*, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_C fn = h ? (PFN_C)WbGetModuleExportA(h, "WbAfUnixConnect") : NULL;
+    return fn ? fn(s, n, l) : -1;
+}
+static int WINAPI WbLazySend(ULONG_PTR s, const char* b, int l, int f) {
+    typedef int (WINAPI *PFN_SD)(ULONG_PTR, const char*, int, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_SD fn = h ? (PFN_SD)WbGetModuleExportA(h, "WbAfUnixSend") : NULL;
+    return fn ? fn(s, b, l, f) : -1;
+}
+static int WINAPI WbLazyRecv(ULONG_PTR s, char* b, int l, int f) {
+    typedef int (WINAPI *PFN_RV)(ULONG_PTR, char*, int, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_RV fn = h ? (PFN_RV)WbGetModuleExportA(h, "WbAfUnixRecv") : NULL;
+    return fn ? fn(s, b, l, f) : -1;
+}
+static int WINAPI WbLazyWSASend(ULONG_PTR s, void* b, DWORD c, LPDWORD n, DWORD f, void* ov, void* cb) {
+    typedef int (WINAPI *PFN_WSD)(ULONG_PTR, void*, DWORD, LPDWORD, DWORD, void*, void*);
+    HMODULE h = WbLoadShimByIndex(4); PFN_WSD fn = h ? (PFN_WSD)WbGetModuleExportA(h, "WbAfUnixWSASend") : NULL;
+    return fn ? fn(s, b, c, n, f, ov, cb) : -1;
+}
+static int WINAPI WbLazyWSARecv(ULONG_PTR s, void* b, DWORD c, LPDWORD n, LPDWORD f, void* ov, void* cb) {
+    typedef int (WINAPI *PFN_WRV)(ULONG_PTR, void*, DWORD, LPDWORD, LPDWORD, void*, void*);
+    HMODULE h = WbLoadShimByIndex(4); PFN_WRV fn = h ? (PFN_WRV)WbGetModuleExportA(h, "WbAfUnixWSARecv") : NULL;
+    return fn ? fn(s, b, c, n, f, ov, cb) : -1;
+}
+static int WINAPI WbLazyShutdown(ULONG_PTR s, int how) {
+    typedef int (WINAPI *PFN_SH)(ULONG_PTR, int);
+    HMODULE h = WbLoadShimByIndex(4); PFN_SH fn = h ? (PFN_SH)WbGetModuleExportA(h, "WbAfUnixShutdown") : NULL;
+    return fn ? fn(s, how) : -1;
+}
+static int WINAPI WbLazyCloseSocket(ULONG_PTR s) {
+    typedef int (WINAPI *PFN_CL)(ULONG_PTR);
+    HMODULE h = WbLoadShimByIndex(4); PFN_CL fn = h ? (PFN_CL)WbGetModuleExportA(h, "WbAfUnixCloseSocket") : NULL;
+    return fn ? fn(s) : -1;
+}
+
 static void WbHookSingleModule(HMODULE mod) {
     if (!mod) return;
     if (!g_OrigGetFileVersionInfoW || !g_OrigVerQueryValueW) {
@@ -965,6 +1080,24 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "user32.dll",   "GetKBCodePage",       (void*)WbHookedGetDpiForWindowSentinel, NULL);
     hits += WbHookPatchIat(mod, "user32.dll",   "OemKeyScan",          (void*)WbHookedGetDpiForSystemSentinel, NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GlobalFix",           (void*)WbHookedGetSystemCpuSetInfoSentinel, NULL);
+
+    /* On real Win7/Win8.1, install zero-LoaderLock lazy trampolines for D2D1 1.3, DWrite 5 & AF_UNIX! */
+    if (g_WbHostOs != WB_HOST_WIN10_PLUS) {
+        hits += WbHookPatchIat(mod, "d2d1.dll",   "D2D1CreateFactory",   (void*)WbLazyD2D1CreateFactory,   NULL);
+        hits += WbHookPatchIat(mod, "dwrite.dll", "DWriteCreateFactory", (void*)WbLazyDWriteCreateFactory, NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "socket",              (void*)WbLazySocket,              NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "WSASocketW",          (void*)WbLazyWSASocketW,          NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "bind",                (void*)WbLazyBind,                NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "listen",              (void*)WbLazyListen,              NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "accept",              (void*)WbLazyAccept,              NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "connect",             (void*)WbLazyConnect,             NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "send",                (void*)WbLazySend,                NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "recv",                (void*)WbLazyRecv,                NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "WSASend",             (void*)WbLazyWSASend,             NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "WSARecv",             (void*)WbLazyWSARecv,             NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "shutdown",            (void*)WbLazyShutdown,            NULL);
+        hits += WbHookPatchIat(mod, "ws2_32.dll", "closesocket",         (void*)WbLazyCloseSocket,         NULL);
+    }
     if (hits > 0) {
         g_Stats.iat_modules_hooked++;
     }

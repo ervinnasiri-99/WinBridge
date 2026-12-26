@@ -171,15 +171,25 @@ struct MgrState {
 
 static MgrState g_S;
 
-static const wchar_t* const kForwarders[15] = {
+static const wchar_t* const kForwarders[25] = {
+    L"win32u.dll",
     L"dxcore.dll",
     L"d3d12.dll",
+    L"d3d12core.dll",
     L"CoreMessaging.dll",
-    L"api-ms-win-core-realtime-l1-1-1.dll",
+    L"CoreUIComponents.dll",
+    L"WinTypes.dll",
+    L"twinapi.appcore.dll",
+    L"kernel.appcore.dll",
     L"webauthn.dll",
     L"icu.dll",
     L"icuuc.dll",
+    L"icuin.dll",
     L"xaudio2_9.dll",
+    L"amsi.dll",
+    L"wldp.dll",
+    L"edputil.dll",
+    L"api-ms-win-core-realtime-l1-1-1.dll",
     L"api-ms-win-core-version-l1-1-1.dll",
     L"api-ms-win-core-libraryloader-l1-2-1.dll",
     L"api-ms-win-core-heap-l2-1-0.dll",
@@ -347,7 +357,7 @@ static int CountEnabledShims(uint32_t flags) {
 static int CountInstalledForwarders() {
     std::wstring dir = GetOwnDir() + L"\\win10_shims\\";
     int n = 0;
-    for (int i = 0; i < 15; ++i) {
+    for (int i = 0; i < 25; ++i) {
         if (FileExistsW(dir + kForwarders[i])) ++n;
     }
     return n;
@@ -846,7 +856,7 @@ static float PaintProfilesPage(Graphics& g, float colX, float colW, float y,
                 RectF(colX + 18.0f, y + 68.0f, colW - 200.0f, 21.0f), fRow, DS::TextPrimary);
     std::wstring hostStr = (g_S.hostOs == WB_HOST_WIN7_SP1) ? L"Win7 SP1"
                          : (g_S.hostOs == WB_HOST_WIN81)    ? L"Win8.1 Pro" : L"Win10/11";
-    std::wstring sysSub = hostStr + L" • " + std::to_wstring(CountInstalledForwarders()) + L"/15 Forwarder • "
+    std::wstring sysSub = hostStr + L" • " + std::to_wstring(CountInstalledForwarders()) + L"/25 Forwarder • 891 ApiSets • "
                         + (g_S.drvLoaded ? T(L"Sürücü Aktif", L"Driver Active") : T(L"User-Mode", L"User-Mode"));
     DrawTextStr(g, sysSub, RectF(colX + 18.0f, y + 90.0f, colW - 200.0f, 18.0f), fSub, DS::TextSecondary);
     DrawPillTag(g, L"v" WINBRIDGE_VERSION_STR_W, colX + colW - 108.0f, y + 75.0f, 24.0f, fTiny, DS::PillEmeraldBg, DS::BrandEmerald);
@@ -1016,8 +1026,8 @@ static float PaintDetailPage(Graphics& g, float colX, float colW, float y,
           T(L"Hedef Windows sürümü, IFEO enjeksiyonu, Qt6 GDI & .NET NLS", L"Target Windows version, IFEO injection, Qt6 GDI & .NET NLS"),
           PAGE_SETTINGS, app.targetOs == WB_TARGET_WIN11_24H2 ? L"Win11" : L"Win10" },
         { T(L"Shim'ler ve Forwarder'lar", L"Shims & Forwarders"),
-          T(L"6 modüler Win10/11 çeviri modülü ve 15 API-Set forwarder", L"6 modular Win10/11 translation shims & 15 API-Set forwarders"),
-          PAGE_SHIMS, L"6 + 15" },
+          T(L"7 modüler Win10/11 çeviri modülü, 891 ApiSet ve 25 Win10 DLL", L"7 modular Win10/11 shims, 891 ApiSets & 25 Win10 DLLs"),
+          PAGE_SHIMS, L"7 + 25" },
         { T(L"PE Bağımlılık Tarayıcı", L"PE Dependency Scanner"),
           T(L"Eksik Win10/11 dışa aktarımlarını ve Win7/8.1 skorunu gör", L"Inspect missing Win10/11 exports and Win7/8.1 score"),
           PAGE_SCANNER, nullptr },
@@ -1172,16 +1182,16 @@ static float PaintShimsPage(Graphics& g, float colX, float colW, float y,
                 StringAlignmentCenter, StringAlignmentCenter, false);
     y += 56.0f;
 
-    /* 15 Win10 Pure-Forwarder DLLs */
-    DrawTextStr(g, T(L"15 Win10 API-Set Pure-Forwarder (win10_shims/)", L"15 Win10 API-Set Pure-Forwarders (win10_shims/)"),
+    /* 25 Win10 Standalone Forwarder DLLs */
+    DrawTextStr(g, T(L"25 Win10 Bağımsız Forwarder + 891 Bellek-İçi ApiSet", L"25 Win10 Standalone Forwarders + 891 In-Memory ApiSets"),
                 RectF(colX + 4.0f, y, colW, 22.0f), fSec, DS::TextSecondary);
     y += 26.0f;
 
     std::wstring fwdDir = GetOwnDir() + L"\\win10_shims\\";
     float fRowH = 40.0f;
-    RectF fCard(colX, y, colW, fRowH * 15.0f);
+    RectF fCard(colX, y, colW, fRowH * 25.0f);
     DrawCardBox(g, fCard);
-    for (int i = 0; i < 15; ++i) {
+    for (int i = 0; i < 25; ++i) {
         float ry = y + i * fRowH;
         if (i > 0) g.DrawLine(&divPen, colX + 16.0f, ry, colX + colW - 16.0f, ry);
         bool ok = FileExistsW(fwdDir + kForwarders[i]);
@@ -1346,7 +1356,7 @@ static float PaintSystemPage(Graphics& g, float colX, float colW, float y,
           caPresent == 4 ? DS::PillEmeraldBg : DS::PillWarnBg,
           caPresent == 4 ? DS::BrandEmerald  : DS::Warning },
         { T(L"Kurulu Forwarder & Sürüm", L"Installed Forwarders & Version"),
-          std::to_wstring(CountInstalledForwarders()) + L"/15 Win10 API-Set Forwarder • MIT License (Ervin)",
+          std::to_wstring(CountInstalledForwarders()) + L"/25 Win10 DLL + 891 ApiSet • MIT License (Ervin)",
           L"v" WINBRIDGE_VERSION_STR_W, DS::PillTealBg, DS::BrandTeal }
     };
 

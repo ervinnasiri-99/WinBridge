@@ -19,3 +19,44 @@ EXPORTS
     WbInspectRootCaStore
     WbConfigureTls12Defaults
     WbSyncRootCaStore
+    BCryptHash                                          = WbBCryptHash
+    CertIsWeakHash                                      = WbCertIsWeakHash
+    NCryptVerifyClaim                                   = WbNCryptVerifyClaim
+    WinHttpGetProxyForUrlEx2                            = WbWinHttpGetProxyForUrlEx2
+    WinHttpGetProxyResultEx                             = WbWinHttpGetProxyResultEx
+    WinHttpFreeProxyResultEx                            = WbWinHttpFreeProxyResultEx
+    WinHttpFreeProxySettings                            = WbWinHttpFreeProxySettings
+    WinHttpSetSecureLegacyServersAppCompat              = WbWinHttpSetSecureLegacyServersAppCompat
+    GetNetworkConnectivityHint                          = WbGetNetworkConnectivityHint
+    NotifyNetworkConnectivityHintChange                 = WbNotifyNetworkConnectivityHintChange
+    DnsServiceBrowse                                    = WbDnsServiceBrowse
+    DnsServiceBrowseCancel                              = WbDnsServiceBrowseCancel
+    DnsServiceResolve                                   = WbDnsServiceResolve
+    DnsServiceResolveCancel                             = WbDnsServiceResolveCancel
+    DnsServiceRegister                                  = WbDnsServiceRegister
+    DnsServiceDeRegister                                = WbDnsServiceDeRegister
+    PowerRegisterForEffectivePowerModeNotifications     = WbPowerRegisterForEffectivePowerModeNotifications
+    PowerUnregisterFromEffectivePowerModeNotifications  = WbPowerUnregisterFromEffectivePowerModeNotifications
+    PowerGetEffectiveOverlayScheme                      = WbPowerGetEffectiveOverlayScheme
+    WbAfUnixSocket
+    WbAfUnixWSASocketW
+    WbAfUnixBind
+    WbAfUnixListen
+    WbAfUnixAccept
+    WbAfUnixConnect
+    WbAfUnixSend
+    WbAfUnixRecv
+    WbAfUnixWSASend
+    WbAfUnixWSARecv
+    WbAfUnixShutdown
+    WbAfUnixCloseSocket
+    AmsiInitialize                                      = WbAmsiInitialize
+    AmsiUninitialize                                    = WbAmsiUninitialize
+    AmsiOpenSession                                     = WbAmsiOpenSession
+    AmsiCloseSession                                    = WbAmsiCloseSession
+    AmsiScanBuffer                                      = WbAmsiScanBuffer
+    AmsiScanString                                      = WbAmsiScanString
+    WldpQueryDynamicCodeTrust                           = WbWldpQueryDynamicCodeTrust
+    WldpIsClassInApprovedList                           = WbWldpIsClassInApprovedList
+    EdpGetContextForWindow                              = WbEdpGetContextForWindow
+    EdpFreeContext                                      = WbEdpFreeContext

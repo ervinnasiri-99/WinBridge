@@ -1,0 +1,5 @@
+LIBRARY wb_d2d_dwrite
+EXPORTS
+    D2D1CreateFactory                             = WbD2D1CreateFactory
+    D2D1GetGradientMeshInteriorPointsFromCoonsPatch = WbD2D1GetGradientMeshInteriorPointsFromCoonsPatch
+    DWriteCreateFactory                           = WbDWriteCreateFactory

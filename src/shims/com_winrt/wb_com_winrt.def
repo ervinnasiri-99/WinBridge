@@ -24,3 +24,15 @@ EXPORTS
     WindowsDeleteStringBuffer      = WbWindowsDeleteStringBuffer
     RoGetAgileReference            = WbRoGetAgileReference
     CreateDispatcherQueueController = WbCreateDispatcherQueueController
+    RoResolveNamespace             = WbRoResolveNamespace
+    RoGetMetaDataFile              = WbRoGetMetaDataFile
+    RoParseTypeName                = WbRoParseTypeName
+    RoOriginateLanguageException   = WbRoOriginateLanguageException
+    RoClearError                   = WbRoClearError
+    RoSetErrorReportingFlags       = WbRoSetErrorReportingFlags
+    RoGetErrorReportingFlags       = WbRoGetErrorReportingFlags
+    CoRegisterDeviceCatalog        = WbCoRegisterDeviceCatalog
+    CoRevokeDeviceCatalog          = WbCoRevokeDeviceCatalog
+    CoGetModuleArchitecture        = WbCoGetModuleArchitecture
+    WindowsTrimStringStart         = WbWindowsTrimStringStart
+    WindowsTrimStringEnd           = WbWindowsTrimStringEnd

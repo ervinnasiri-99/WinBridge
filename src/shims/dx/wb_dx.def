@@ -14,3 +14,17 @@ EXPORTS
     MFCreateDXGIDeviceManager            = WbMFCreateDXGIDeviceManager
     XAudio2Create                        = WbXAudio2Create
     DXGIDeclareAdapterRemovalSupport     = WbDXGIDeclareAdapterRemovalSupport
+    CreateDirect3D11SurfaceFromDXGISurface = WbCreateDirect3D11SurfaceFromDXGISurface
+    D3D11On12CreateDevice                = WbD3D11On12CreateDevice
+    D3D11CreateDeviceForD3D12            = WbD3D11CreateDeviceForD3D12
+    DCompositionAttachMouseDragToHwnd    = WbDCompositionAttachMouseDragToHwnd
+    DCompositionAttachMouseWheelToHwnd   = WbDCompositionAttachMouseWheelToHwnd
+    ApplyCompatResolutionQuirking        = WbApplyCompatResolutionQuirking
+    PIXBeginCapture                      = WbPIXBeginCapture
+    PIXEndCapture                        = WbPIXEndCapture
+    PIXGetCaptureState                   = WbPIXGetCaptureState
+    MFTEnum2                             = WbMFTEnum2
+    MFCreateMemoryBufferFromRawBuffer    = WbMFCreateMemoryBufferFromRawBuffer
+    MFCreateMFByteStreamOnIStreamWithFlags = WbMFCreateMFByteStreamOnIStreamWithFlags
+    MFCreateD3D12SynchronizationObject   = WbMFCreateD3D12SynchronizationObject
+    MFSetMinimumMemoryAlignment          = WbMFSetMinimumMemoryAlignment

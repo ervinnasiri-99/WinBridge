@@ -18,6 +18,7 @@
 #include <cstring>
 #include "winbridge/wb_common.h"
 #include "winbridge/wb_config.h"
+#include "winbridge/wb_apiset_peb.h"
 
 static std::wstring GetOwnDirectory() {
     wchar_t buf[MAX_PATH] = {};
@@ -278,6 +279,7 @@ int wmain(int argc, wchar_t** argv) {
         std::wstring arg = argv[i];
         if (arg == L"--help" || arg == L"-h") { PrintUsage(); return 0; }
         else if (arg.rfind(L"--os=", 0) == 0)        targetOs = arg.substr(5);
+        else if (arg.rfind(L"--target-os=", 0) == 0) targetOs = arg.substr(12);
         else if (arg.rfind(L"--simulate=", 0) == 0)  simulateOs = arg.substr(11);
         else if (arg.rfind(L"--strict-os=", 0) == 0) strictOs = arg.substr(12);
         else if (arg == L"--patch-subsystem")        patchSubsys = true;
@@ -375,6 +377,10 @@ int wmain(int argc, wchar_t** argv) {
         DebugSetProcessKillOnExit(FALSE);
         DebugActiveProcessStop(pi.dwProcessId);
     }
+
+    /* WinBridge v2.0: Expand suspended child's PEB->ApiSetMap (Win7 v2 / Win8.1 v4)
+     * with ALL 891 Windows 10 ApiSet v6 contracts before LdrInitializeThunk runs! */
+    winbridge::ExpandRemotePebApiSetMap(pi.hProcess, trace);
 
     size_t byteLen = (loaderPath.size() + 1) * sizeof(wchar_t);
     void* remotePath = VirtualAllocEx(pi.hProcess, nullptr, byteLen, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
