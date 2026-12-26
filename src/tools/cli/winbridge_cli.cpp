@@ -390,34 +390,34 @@ int wmain(int argc, wchar_t** argv) {
         };
 
         int total = 0;
-        const wchar_t* knownDlls[] = {
-            L"chrome.exe", L"msedge.exe", L"brave.exe", L"Code.exe", L"qbittorrent.exe", L"firefox.exe",
-            L"KeePassXC.exe", L"Audacity4.exe",
-            L"chrome_elf.dll", L"chrome.dll", L"msedge_elf.dll", L"msedge.dll", L"xul.dll", L"mozglue.dll",
-            L"Qt6Core.dll", L"Qt6Gui.dll", L"Qt6Widgets.dll", L"obs.dll", L"libobs-winrt.dll",
-            L"qwindows.dll", L"libcef.dll"
-        };
-        std::vector<std::wstring> dirs = { targetDir };
-        WIN32_FIND_DATAW fd = {};
-        HANDLE hFind = FindFirstFileW((targetDir + L"\\*").c_str(), &fd);
-        if (hFind != INVALID_HANDLE_VALUE) {
+        /* WinBridge v2.2 Universal Recursive PE Fixup (zero hardcoded app names!) */
+        std::vector<std::wstring> stack = { targetDir };
+        while (!stack.empty()) {
+            std::wstring cur = stack.back();
+            stack.pop_back();
+            WIN32_FIND_DATAW fd = {};
+            HANDLE hFind = FindFirstFileW((cur + L"\\*").c_str(), &fd);
+            if (hFind == INVALID_HANDLE_VALUE) continue;
             do {
-                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
-                    wcscmp(fd.cFileName, L".") != 0 && wcscmp(fd.cFileName, L"..") != 0) {
-                    dirs.push_back(targetDir + L"\\" + fd.cFileName);
+                if (wcscmp(fd.cFileName, L".") == 0 || wcscmp(fd.cFileName, L"..") == 0) continue;
+                std::wstring full = cur + L"\\" + fd.cFileName;
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                    if (_wcsicmp(fd.cFileName, L"win10_shims") != 0) stack.push_back(full);
+                } else {
+                    std::wstring fn(fd.cFileName);
+                    if (_wcsnicmp(fn.c_str(), L"wb_", 3) == 0 || _wcsnicmp(fn.c_str(), L"_wb_tmp_", 8) == 0) continue;
+                    size_t dot = fn.find_last_of(L'.');
+                    if (dot != std::wstring::npos) {
+                        std::wstring ext = fn.substr(dot);
+                        if (_wcsicmp(ext.c_str(), L".exe") == 0 || _wcsicmp(ext.c_str(), L".dll") == 0) {
+                            total += PatchSingleDll(full);
+                        }
+                    }
                 }
             } while (FindNextFileW(hFind, &fd));
             FindClose(hFind);
         }
-        for (const auto& d : dirs) {
-            for (const wchar_t* name : knownDlls) {
-                std::wstring p = d + L"\\" + name;
-                if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                    total += PatchSingleDll(p);
-                }
-            }
-        }
-        std::wcout << L"Done. " << (restore ? L"Restored " : L"Patched ") << total << L" DLL(s).\n";
+        std::wcout << L"Done. " << (restore ? L"Restored " : L"Patched ") << total << L" PE binary/binaries (universal scan).\n";
         return 0;
     } else if ((cmd == L"gpu" || cmd == L"dxvk") && argc >= 3) {
         std::wstring sub = argv[2];

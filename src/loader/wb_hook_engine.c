@@ -1262,6 +1262,58 @@ static void WbApplyStaticImportFixups(void) {
     }
 }
 
+/* ============================================================================
+ * Global LdrRegisterDllNotification Auto-Hooker (WinBridge v2.2.0)
+ * Automatically hooks EVERY non-system DLL loaded anywhere in the process —
+ * static imports, delay-loads, COM, .NET P/Invoke, Rust libloading, Qt plugins,
+ * Python .pyd, and Vulkan ICDs — 100% global with zero app-specific hacks!
+ * ============================================================================ */
+typedef struct _WB_LDR_DLL_LOADED_NOTIFICATION_DATA {
+    ULONG              Flags;
+    WB_UNICODE_STRING* FullDllName;
+    WB_UNICODE_STRING* BaseDllName;
+    PVOID              DllBase;
+    ULONG              SizeOfImage;
+} WB_LDR_DLL_LOADED_NOTIFICATION_DATA;
+
+typedef union _WB_LDR_DLL_NOTIFICATION_DATA {
+    WB_LDR_DLL_LOADED_NOTIFICATION_DATA Loaded;
+    WB_LDR_DLL_LOADED_NOTIFICATION_DATA Unloaded;
+} WB_LDR_DLL_NOTIFICATION_DATA;
+
+typedef VOID (CALLBACK *PFN_WbLdrDllNotification)(
+    ULONG NotificationReason,
+    const WB_LDR_DLL_NOTIFICATION_DATA* NotificationData,
+    PVOID Context
+);
+typedef LONG (NTAPI *PFN_LdrRegisterDllNotification)(
+    ULONG Flags,
+    PFN_WbLdrDllNotification NotificationFunction,
+    PVOID Context,
+    PVOID* Cookie
+);
+
+static PVOID g_DllNotifCookie = NULL;
+
+static VOID CALLBACK WbOnDllNotification(
+    ULONG NotificationReason,
+    const WB_LDR_DLL_NOTIFICATION_DATA* NotificationData,
+    PVOID Context
+) {
+    (void)Context;
+    /* LDR_DLL_NOTIFICATION_REASON_LOADED == 1 */
+    if (NotificationReason == 1 && NotificationData && NotificationData->Loaded.DllBase) {
+        const wchar_t* full = NotificationData->Loaded.FullDllName ? NotificationData->Loaded.FullDllName->Buffer : NULL;
+        const wchar_t* base = NotificationData->Loaded.BaseDllName ? NotificationData->Loaded.BaseDllName->Buffer : NULL;
+        if (!WbShouldSkipModuleForIatHook(full, base)) {
+            if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+                WbHookSingleModule((HMODULE)NotificationData->Loaded.DllBase);
+                g_HookReentrant = 0;
+            }
+        }
+    }
+}
+
 void WbInstallRuntimeHooks(void) {
     g_Stats.strict_os_mode = g_WbStrictLegacyOs;
     WbApplyStaticImportFixups();
@@ -1269,6 +1321,13 @@ void WbInstallRuntimeHooks(void) {
         uint32_t patched = WbHookCurrentProcess();
         if (patched > 0) {
             WbLogEvent(WB_LOG_INFO, "hooks", "Live IAT redirector & Strict Legacy hooks armed");
+        }
+        if (!g_DllNotifCookie) {
+            PFN_LdrRegisterDllNotification pReg =
+                (PFN_LdrRegisterDllNotification)WbGetNtdllProc("LdrRegisterDllNotification");
+            if (pReg && NT_SUCCESS(pReg(0, WbOnDllNotification, NULL, &g_DllNotifCookie))) {
+                WbLogEvent(WB_LOG_INFO, "hooks", "Global LdrRegisterDllNotification auto-hooker armed");
+            }
         }
     }
 }

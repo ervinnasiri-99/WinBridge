@@ -60,3 +60,6 @@ EXPORTS
     WldpIsClassInApprovedList                           = WbWldpIsClassInApprovedList
     EdpGetContextForWindow                              = WbEdpGetContextForWindow
     EdpFreeContext                                      = WbEdpFreeContext
+    ProcessPrngGuid                                     = WbProcessPrngGuid
+    InternetSetSecureLegacyServersAppCompat             = WbInternetSetSecureLegacyServersAppCompat
+    HttpIsHostHstsEnabled                               = WbHttpIsHostHstsEnabled

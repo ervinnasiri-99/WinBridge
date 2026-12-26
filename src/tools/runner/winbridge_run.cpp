@@ -180,9 +180,10 @@ static std::wstring PrepareExecutableForHost(const std::wstring& srcPath, const 
                 if (!RvaToFileOffset(buf.size(), desc->Name, secs, fh->NumberOfSections, dllNameOff)) continue;
                 const char* dllNameA = reinterpret_cast<const char*>(buf.data() + dllNameOff);
 
-                /* Skip API sets, UCRT, and WinSxS comctl32 (manifested v6 exports differ from v5.82) */
-                if (_strnicmp(dllNameA, "api-ms-", 7) == 0 ||
-                    _strnicmp(dllNameA, "ext-ms-", 7) == 0 ||
+                /* Skip UCRT (api-ms-win-crt-*) and WinSxS comctl32 (manifested v6 exports differ from v5.82).
+                 * DO probe api-ms-win-core-* / ext-ms-* because Win7/8.1 map them to kernelbase.dll/user32.dll
+                 * which may lack Win10 exports like CompareObjectHandles (e.g. bat.exe, modern Rust/C++20)! */
+                if (_strnicmp(dllNameA, "api-ms-win-crt-", 15) == 0 ||
                     _stricmp(dllNameA, "comctl32.dll") == 0) continue;
 
                 HMODULE hHostDll = LoadLibraryExA(dllNameA, nullptr, DONT_RESOLVE_DLL_REFERENCES);

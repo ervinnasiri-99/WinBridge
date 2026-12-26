@@ -211,3 +211,8 @@ HRESULT WINAPI WbDStorageCreateCompressionCodec(UINT32 format, UINT32 numThreads
     if (ppv) *ppv = NULL;
     return E_NOINTERFACE;
 }
+
+HRESULT WINAPI WbUpdateHMDEmulationStatus(BOOL enable) {
+    (void)enable;
+    return S_OK;
+}

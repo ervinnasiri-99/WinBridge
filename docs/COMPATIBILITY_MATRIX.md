@@ -1,7 +1,7 @@
-# WinBridge v2.1.0 — Real Windows 8.1 Pro Full Cross-Matrix & Proton/DXVK GPU Report
+# WinBridge v2.2.0 — Real Windows 8.1 Pro Full Cross-Matrix (Waves 1–3: 50+ Real 2026 Apps & Proton/DXVK GPU)
 
 **Test Environment:** Real **Windows 8.1 Pro (`NT 6.3.9600`, Turkish)** Hyper-V VM (5 vCPU, 2.4 GB RAM, zero `System32` patches)  
-**Harness:** [`scripts/gui_mega_matrix.ps1`](../scripts/gui_mega_matrix.ps1) — Interactive Desktop (`Session 1`) across **Wave 1 (21 GUI apps × 6 combinations = 126 live tests)** + **Wave 2 Big App Pack** + **Live Proton-Class GPU Stack (`DXVK 3.2.1` + `vkd3d-proton 3.2.0` over Vulkan 1.3)** + **21/21 Automated Verification Suite (`x64` & `x86`, live on Host & Real Windows 8.1 Pro)**.  
+**Harness:** [`scripts/gui_mega_matrix.ps1`](../scripts/gui_mega_matrix.ps1) + [`scripts/wave3_matrix.ps1`](../scripts/wave3_matrix.ps1) — **Wave 1 (21 GUI apps)** + **Wave 2 (6 Major 2026 Apps)** + **Wave 3 (23 New 2026 Apps, 3D Engines & Runtimes: Raw `14/23` → WinBridge `21/23 — 91.3%`)** + **Live Proton GPU (`DXVK 3.2.1` + `vkd3d-proton 3.2.0`)** + **22/22 Automated Verification Suite (`x64` & `x86`, live on Host & Real Windows 8.1 Pro)**.  
 **Author:** Ervin (2026) | **License:** MIT
 
 ---
@@ -60,7 +60,39 @@
 
 ---
 
-## Key Engineering Breakthroughs (`v1.5.0` → `v2.0.0 Mega-Drop`)
+## Wave 3: 23 Brand-New 2026 Apps, 3D Engines & Runtimes on Real Windows 8.1 Pro (`21 / 23 — 91.3%`)
+
+Tested via [`scripts/wave3_matrix.ps1`](../scripts/wave3_matrix.ps1) with **zero app-specific hacks** (Raw Win8.1: `14/23 (60.9%)` → WinBridge `v2.2.0`: **`21/23 (91.3%)`**):
+
+| # | Application (2026 Latest) | Category / Stack | Raw Win8.1 | WinBridge `v2.2.0` | Key Global WinBridge Mechanism |
+| :-: | :--- | :--- | :---: | :---: | :--- |
+| 1 | **Godot Engine `4.8-stable`** | 3D Game Engine (Vulkan 1.3 / GL) | ALIVE | **ALIVE** | Real COM `CreateDispatcherQueueController` + Vulkan 1.3 Lavapipe |
+| 2 | **LÖVE 2D `11.5`** | SDL2 + OpenGL Game Engine | ALIVE | **ALIVE** | `LdrRegisterDllNotification` + Mesa3D GL |
+| 3 | **mGBA `0.11.0`** | Qt6 / SDL2 Emulator | ALIVE | **ALIVE** | Qt6 GDI fontengine + DXGI 1.7 |
+| 4 | **ImHex `v1.38.1`** | C++23 / OpenGL IDE | ALIVE | **ALIVE** | Universal `PEB->ApiSetMap` + Mesa3D GL |
+| 5 | **Rufus `v4.16`** | Native Win32 (Win10 API heavy) | ALIVE | **ALIVE** | Full Win10 `kernel32`/`user32` parity |
+| 6 | **WinDirStat `v2.9.3`** | 2026 C++ Win32 | ALIVE | **ALIVE** | `RtlSetProcessPlaceholderCompatibilityMode` |
+| 7 | **DB Browser for SQLite `v3.13.1`** | Qt6 Database GUI | `0xC0000135` | **ALIVE** | Zero-System32 UCRT + Qt6 `win10_shims/` |
+| 8 | **WinMerge `v2.16.60.2`** | C++ Win32 Diff/Merge | ALIVE | **ALIVE** | `icu.dll` `ubrk_*` break iterators |
+| 9 | **Flow Launcher `v2.1.4`** | `.NET 8/9` WPF | Boots (needs .NET) | **Boots** | Native apphost boots cleanly |
+| 10 | **Deno `v2.9.10`** | V8 `15.8` + Rust + TS `6.0.3` | PASS | **PASS** | `10.0.19045` spoof + `LdrDllNotif` |
+| 11 | **Bun `v1.5.0`** | Zig + JavaScriptCore (Win10+) | `0xC0000139` | **PASS (`1.5.0`)** | Auto static-import fixup + `PEB->ApiSetMap` |
+| 12 | **bat `v0.27.0`** | Rust (`CompareObjectHandles`) | `0xC0000139` | **PASS (`bat 0.27.0`)** | Global `api-ms-win-core-*` static-import fixup! |
+| 13 | **jq `v1.8.2`** | C JSON Processor | `0xC0000135` | **PASS (`jq-1.8.2`)** | Zero-System32 UCRT + `win10_shims/` |
+| 14 | **fzf `v0.76.0`** | Go (`Subsystem 10.0`) | `ERR 193` | **PASS (`0.76.0`)** | Automatic Subsystem `10.0 → 6.1` bypass |
+| 15 | **helix `v25.07.1`** | Rust Modal Editor | `0xC0000135` | **PASS (`helix 25.07.1`)** | Zero-System32 UCRT + `PEB->ApiSetMap` |
+| 16 | **lazygit `v0.69.0`** | Go TUI (`Subsystem 10.0`) | `ERR 193` | **PASS** | Automatic Subsystem `10.0 → 6.1` bypass |
+| 17 | **ripgrep `16.0.0`** | Rust | PASS | **PASS** | Full Win10 parity |
+| 18 | **fd `v10.5.2`** | Rust | PASS | **PASS** | Full Win10 parity |
+| 19 | **starship `v1.28.1`** | Rust | PASS | **PASS** | Full Win10 parity |
+| 20 | **uv `v0.14.0`** | Rust Python Package Mgr | PASS | **PASS** | Full Win10 parity |
+| 21 | **yt-dlp `2026.12.12`** | Python 3.13+ Binary | PASS | **PASS** | `VirtualAlloc2FromApp` shimmed cleanly |
+| 22 | **Flameshot `v15.0.0`** | Qt6 Screenshot Tool | `0xC0000135` | **WIP (`0xC0000005`)** | Passes UCRT/Qt6 load; Qt6 `qwindows.dll` UIA init tracked |
+| 23 | **CopyQ `v17.0.0`** | Qt6 Clipboard Mgr | `0xC0000135` | **WIP (`0xC0000139`)** | `Qt6Core.dll` full `icuuc.dll` export set tracked |
+
+---
+
+## Key Engineering Breakthroughs (`v1.5.0` → `v2.2.0`)
 
 1. **In-Memory `PEB->ApiSetMap` Hot-Expander (`wb_apiset_peb.cpp` + `wb_apiset_v6_full.h`):** Synthesizes native Win7 v2 and Win8.1 v4 `ApiSetSchema` buffers directly into suspended child processes, expanding Windows 8.1 Pro live from **502 → 1,284 contracts (`+782` Win10 contracts)** with zero `System32` modifications.
 2. **100% `kernel32.dll` & `bcrypt.dll` Parity + `ntdll` / `user32` / `uxtheme` v2 (`wb_kernel_v2.c`, `wb_ntdll_v2.c`, `wb_user_v2.c`, `wb_crypto_net_v2.c`):** Over **+200 new Win10 APIs** — all 7 `AppPolicyGet*`, all 5 `CpuSets`, `GetDiskSpaceInformationW/A`, `GeoNames`, `QueueUserAPC2`, `InitializeContext2`, `CreateFileMapping2`, full 20-function `PathCch*`, `WerRegister*`, `NtAllocateVirtualMemoryEx`, `NtCompareObjects`, `RtlAreLongPathsEnabled`, `BCryptHash`, WinHTTP ProxyEx, `Amsi*`/`Wldp*`/`Edp*`, DPI Hosting, and UxTheme Dark Mode ordinals `#132–#138`.

@@ -773,6 +773,53 @@ static void Test21_Dxgi16ProxyD3D12AgilityGamingShimsAnd31Forwarders() {
     WB_PASS("Test 21: DXGI 1.6 COM Proxy + D3D12 Agility + XAudio2_9/XInput1_4/GameInput/DStorage + 31/31 DLLs");
 }
 
+static void Test22_GlobalLdrDllNotifAndUniversalWin10Parity() {
+    HMODULE hUsr = LoadLibraryW(L"wb_user.dll");
+    HMODULE hCom = LoadLibraryW(L"wb_com_winrt.dll");
+    HMODULE hKrn = LoadLibraryW(L"wb_kernel.dll");
+    HMODULE hNt  = LoadLibraryW(L"wb_ntdll.dll");
+    HMODULE hDx  = LoadLibraryW(L"wb_dx.dll");
+    HMODULE hCry = LoadLibraryW(L"wb_crypto_net.dll");
+    WB_ASSERT(hUsr && hCom && hKrn && hNt && hDx && hCry, "Load all shims for v2.2 parity checks");
+
+    auto pThemeDpi = GetShimProc<HANDLE(WINAPI*)(HWND, LPCWSTR, UINT)>(hUsr, "OpenThemeDataForDpi");
+    auto pShCtx    = GetShimProc<ULONGLONG(WINAPI*)(void)>(hUsr, "SHTaskPoolGetUniqueContext");
+    auto pFeat     = GetShimProc<UINT32(WINAPI*)(UINT32, int)>(hUsr, "GetFeatureEnabledState");
+    auto pDpiDib   = GetShimProc<HBITMAP(WINAPI*)(HDC, const BITMAPINFO*, UINT, void**, HANDLE, DWORD, UINT)>(hUsr, "CreateDPIScaledDIBSection");
+    auto pSaAddRef = GetShimProc<HRESULT(WINAPI*)(void*, void**)>(hCom, "SafeArrayAddRef");
+    auto pSysRef   = GetShimProc<HRESULT(WINAPI*)(BSTR)>(hCom, "SysAddRefString");
+    auto pWtsInt   = GetShimProc<BOOL(WINAPI*)(void)>(hKrn, "IsInteractiveUserSession");
+    auto pAuxFreq  = GetShimProc<HRESULT(WINAPI*)(PULONGLONG)>(hKrn, "QueryAuxiliaryCounterFrequency");
+    auto pCapChk   = GetShimProc<BOOL(WINAPI*)(HANDLE, LPCWSTR, BOOL*)>(hKrn, "CapabilityCheck");
+    auto pStateSep = GetShimProc<BOOLEAN(NTAPI*)(void)>(hNt, "RtlIsStateSeparationEnabled");
+    auto pPersist  = GetShimProc<LONG(NTAPI*)(PCWSTR, PCWSTR, PCWSTR, ULONG, PWCHAR, ULONG, PULONG)>(hNt, "RtlGetPersistedStateLocation");
+    auto pHmd      = GetShimProc<HRESULT(WINAPI*)(BOOL)>(hDx, "UpdateHMDEmulationStatus");
+    auto pPrngGuid = GetShimProc<BOOL(WINAPI*)(GUID*)>(hCry, "ProcessPrngGuid");
+    auto pInetLeg  = GetShimProc<BOOL(WINAPI*)(void)>(hCry, "InternetSetSecureLegacyServersAppCompat");
+
+    WB_ASSERT(pThemeDpi && pShCtx && pFeat && pDpiDib && pSaAddRef && pSysRef &&
+              pWtsInt && pAuxFreq && pCapChk && pStateSep && pPersist && pHmd && pPrngGuid && pInetLeg,
+              "Resolve all v2.2 universal parity exports (uxtheme, shcore, oleaut32, wtsapi32, dxgi, bcryptprimitives, sechost, wininet, ntdll)");
+
+    WB_ASSERT(pShCtx() == (ULONGLONG)GetCurrentThreadId(), "SHTaskPoolGetUniqueContext");
+    WB_ASSERT(pFeat(1234, 0) == 0, "GetFeatureEnabledState");
+    WB_ASSERT(pWtsInt() == TRUE, "IsInteractiveUserSession");
+    ULONGLONG freq = 0;
+    WB_ASSERT(SUCCEEDED(pAuxFreq(&freq)) && freq > 0, "QueryAuxiliaryCounterFrequency");
+    BOOL hasCap = FALSE;
+    WB_ASSERT(pCapChk(nullptr, L"internetClient", &hasCap) && hasCap == TRUE, "CapabilityCheck");
+    WB_ASSERT(pStateSep() == FALSE, "RtlIsStateSeparationEnabled");
+    wchar_t pBuf[64] = {}; ULONG outLen = 0;
+    WB_ASSERT(pPersist(L"test", nullptr, L"C:\\Windows", 0, pBuf, sizeof(pBuf), &outLen) == 0 && wcscmp(pBuf, L"C:\\Windows") == 0, "RtlGetPersistedStateLocation");
+    WB_ASSERT(SUCCEEDED(pHmd(FALSE)), "UpdateHMDEmulationStatus");
+    GUID g = {};
+    WB_ASSERT(pPrngGuid(&g) && (g.Data1 != 0 || g.Data2 != 0 || g.Data3 != 0), "ProcessPrngGuid generates non-zero GUID");
+    WB_ASSERT(pInetLeg() == TRUE, "InternetSetSecureLegacyServersAppCompat");
+
+    FreeLibrary(hCry); FreeLibrary(hDx); FreeLibrary(hNt); FreeLibrary(hKrn); FreeLibrary(hCom); FreeLibrary(hUsr);
+    WB_PASS("Test 22: Universal Win10 Parity (100% uxtheme, shcore, oleaut32, wtsapi32, dxgi, bcryptprimitives + LdrDllNotif)");
+}
+
 int main() {
     std::cout << "=========================================================\n";
 #if defined(_WIN64)
@@ -803,6 +850,7 @@ int main() {
     Test19_DxV2MediaFoundationAndComWinRtV2();
     Test20_BCryptHashKatNetPowerAnd25Forwarders();
     Test21_Dxgi16ProxyD3D12AgilityGamingShimsAnd31Forwarders();
+    Test22_GlobalLdrDllNotifAndUniversalWin10Parity();
 
     std::cout << "---------------------------------------------------------\n";
     std::cout << "Result: " << g_TestsPassed << " passed, " << g_TestsFailed << " failed.\n";

@@ -201,3 +201,61 @@ HRESULT WINAPI WbUiaRaiseActiveTextPositionChangedEvent(PVOID provider, PVOID te
     (void)provider; (void)textRange;
     return S_OK;
 }
+
+/* ============================================================================
+ * 4. WinBridge v2.2 — 100% uxtheme.dll & shcore.dll Parity + GDI/User32 High-DPI
+ * ============================================================================ */
+HANDLE WINAPI WbOpenThemeDataForDpi(HWND hwnd, LPCWSTR pszClassList, UINT dpi) {
+    (void)dpi;
+    HMODULE hUx = LoadLibraryW(L"uxtheme.dll");
+    if (hUx) {
+        typedef HANDLE (WINAPI *PFN_OTD)(HWND, LPCWSTR);
+        PFN_OTD fn = (PFN_OTD)GetProcAddress(hUx, "OpenThemeData");
+        if (fn) return fn(hwnd, pszClassList);
+    }
+    return NULL;
+}
+
+void WINAPI WbSHTaskPoolAllowThreadReuse(void) {}
+void WINAPI WbSHTaskPoolDoNotWaitForMoreTasks(void) {}
+DWORD WINAPI WbSHTaskPoolGetCurrentThreadLifetime(void) { return 0; }
+ULONGLONG WINAPI WbSHTaskPoolGetUniqueContext(void) { return (ULONGLONG)GetCurrentThreadId(); }
+void WINAPI WbSHTaskPoolSetThreadReuseAllowed(BOOL allow) { (void)allow; }
+
+UINT32 WINAPI WbGetFeatureEnabledState(UINT32 featureId, int changeTime) {
+    (void)featureId; (void)changeTime;
+    return 0; /* FEATURE_ENABLED_STATE_DEFAULT */
+}
+UINT32 WINAPI WbGetFeatureVariant(UINT32 featureId, int changeTime, UINT32* payloadId, BOOL* hasNotification) {
+    (void)featureId; (void)changeTime;
+    if (payloadId) *payloadId = 0;
+    if (hasNotification) *hasNotification = FALSE;
+    return 0;
+}
+void WINAPI WbRecordFeatureUsage(UINT32 featureId, UINT32 kind, UINT32 addend, const char* origin) {
+    (void)featureId; (void)kind; (void)addend; (void)origin;
+}
+void WINAPI WbRecordFeatureError(UINT32 featureId, const void* error) { (void)featureId; (void)error; }
+void WINAPI WbSubscribeFeatureStateChangeNotification(void** subscription, void* callback, void* context) {
+    (void)callback; (void)context;
+    if (subscription) *subscription = (void*)(uintptr_t)1;
+}
+void WINAPI WbUnsubscribeFeatureStateChangeNotification(void* subscription) { (void)subscription; }
+
+HBITMAP WINAPI WbCreateDPIScaledDIBSection(HDC hdc, const BITMAPINFO* pbmi, UINT usage, void** ppvBits, HANDLE hSection, DWORD offset, UINT dpi) {
+    (void)dpi;
+    return CreateDIBSection(hdc, pbmi, usage, ppvBits, hSection, offset);
+}
+HBITMAP WINAPI WbCreateScaledCompatibleBitmap(HDC hdc, int cx, int cy, UINT dpi) {
+    (void)dpi;
+    return CreateCompatibleBitmap(hdc, cx, cy);
+}
+HANDLE WINAPI WbGetWindowProcessHandle(HWND hwnd, DWORD desiredAccess) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    return pid ? OpenProcess(desiredAccess, FALSE, pid) : NULL;
+}
+BOOL WINAPI WbSkipPointerFrameMessages(UINT32 pointerId) {
+    (void)pointerId;
+    return TRUE;
+}

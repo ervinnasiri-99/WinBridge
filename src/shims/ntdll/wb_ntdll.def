@@ -46,3 +46,11 @@ EXPORTS
     LdrControlFlowGuardEnforced    = WbLdrControlFlowGuardEnforced
     LdrIsModuleSxsRedirected       = WbLdrIsModuleSxsRedirected
     LdrUpdatePackageSearchPath     = WbLdrUpdatePackageSearchPath
+    RtlIsStateSeparationEnabled    = WbRtlIsStateSeparationEnabled
+    RtlGetPersistedStateLocation   = WbRtlGetPersistedStateLocation
+    RtlQueryPackageIdentity        = WbRtlQueryPackageIdentity
+    RtlQueryPackageIdentityEx      = WbRtlQueryPackageIdentityEx
+    NtCompareSigningLevels         = WbNtCompareSigningLevels
+    LdrFastFailInLoaderCallout     = WbLdrFastFailInLoaderCallout
+    RtlSetProcessPlaceholderCompatibilityMode   = WbRtlSetProcessPlaceholderCompatibilityMode
+    RtlQueryProcessPlaceholderCompatibilityMode = WbRtlQueryProcessPlaceholderCompatibilityMode

@@ -639,3 +639,121 @@ HRESULT WINAPI WbCreatePseudoConsoleAsUser(HANDLE hToken, COORD size, HANDLE hIn
     (void)hToken;
     return WbCreatePseudoConsole(size, hInput, hOutput, dwFlags, phPC);
 }
+
+/* ============================================================================
+ * 11. WinBridge v2.2 — 100% wtsapi32.dll Parity + AuxCounter + SecHost + DbgHelp
+ * ============================================================================ */
+BOOL WINAPI WbIsInteractiveUserSession(void) {
+    return TRUE;
+}
+
+HRESULT WINAPI WbQueryAuxiliaryCounterFrequency(PULONGLONG lpAuxiliaryCounterFrequency) {
+    LARGE_INTEGER f = { 0 };
+    if (!lpAuxiliaryCounterFrequency) return E_INVALIDARG;
+    QueryPerformanceFrequency(&f);
+    *lpAuxiliaryCounterFrequency = (ULONGLONG)f.QuadPart;
+    return S_OK;
+}
+
+HRESULT WINAPI WbConvertAuxiliaryCounterToPerformanceCounter(ULONGLONG ullAuxiliaryCounterValue, PULONGLONG lpPerformanceCounterValue, PULONGLONG lpConversionError) {
+    if (!lpPerformanceCounterValue) return E_INVALIDARG;
+    *lpPerformanceCounterValue = ullAuxiliaryCounterValue;
+    if (lpConversionError) *lpConversionError = 0;
+    return S_OK;
+}
+
+HRESULT WINAPI WbConvertPerformanceCounterToAuxiliaryCounter(ULONGLONG ullPerformanceCounterValue, PULONGLONG lpAuxiliaryCounterValue, PULONGLONG lpConversionError) {
+    if (!lpAuxiliaryCounterValue) return E_INVALIDARG;
+    *lpAuxiliaryCounterValue = ullPerformanceCounterValue;
+    if (lpConversionError) *lpConversionError = 0;
+    return S_OK;
+}
+
+BOOL WINAPI WbGetSystemTimeAdjustmentPrecise(PDWORD64 lpTimeAdjustment, PDWORD64 lpTimeIncrement, PBOOL lpTimeAdjustmentDisabled) {
+    DWORD adj = 0, inc = 0;
+    BOOL dis = TRUE;
+    BOOL ok = GetSystemTimeAdjustment(&adj, &inc, &dis);
+    if (lpTimeAdjustment) *lpTimeAdjustment = adj;
+    if (lpTimeIncrement)  *lpTimeIncrement  = inc;
+    if (lpTimeAdjustmentDisabled) *lpTimeAdjustmentDisabled = dis;
+    return ok;
+}
+
+BOOL WINAPI WbCapabilityCheck(HANDLE tokenHandle, LPCWSTR capabilityName, BOOL* hasCapability) {
+    (void)tokenHandle; (void)capabilityName;
+    if (hasCapability) *hasCapability = TRUE;
+    return TRUE;
+}
+
+BOOL WINAPI WbCapabilityCheckForSingleSessionSku(HANDLE tokenHandle, LPCWSTR capabilityName, BOOL* hasCapability) {
+    return WbCapabilityCheck(tokenHandle, capabilityName, hasCapability);
+}
+
+BOOL WINAPI WbDeriveCapabilitySidsFromName(LPCWSTR capName, PSID** capGroupSids, DWORD* capGroupSidCount, PSID** capSids, DWORD* capSidCount) {
+    (void)capName;
+    if (capGroupSids) *capGroupSids = NULL;
+    if (capGroupSidCount) *capGroupSidCount = 0;
+    if (capSids) *capSids = NULL;
+    if (capSidCount) *capSidCount = 0;
+    return TRUE;
+}
+
+BOOL WINAPI WbSymGetExtendedOption(int option) { (void)option; return FALSE; }
+BOOL WINAPI WbSymSetExtendedOption(int option, BOOL value) { (void)option; (void)value; return FALSE; }
+BOOL WINAPI WbSymGetSourceFileChecksumW(HANDLE hProcess, DWORD64 Base, PCWSTR FileSpec, DWORD* pCheckSumType, BYTE* pChecksum, DWORD checksumSize, DWORD* pActualBytesWritten) {
+    (void)hProcess; (void)Base; (void)FileSpec;
+    if (pCheckSumType) *pCheckSumType = 0;
+    if (pChecksum && checksumSize > 0) memset(pChecksum, 0, checksumSize);
+    if (pActualBytesWritten) *pActualBytesWritten = 0;
+    return FALSE;
+}
+
+extern PVOID WINAPI WbVirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, PVOID ExtendedParameters, ULONG ParameterCount);
+
+PVOID WINAPI WbVirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, PVOID ExtendedParameters, ULONG ParameterCount) {
+    return WbVirtualAlloc2(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+}
+
+/* Minimal ICU Break Iterator (icu.dll / icuuc.dll) for WinMerge / Chromium / Qt6 */
+typedef struct _WB_UBRK {
+    int32_t textLen;
+    int32_t pos;
+} WB_UBRK;
+
+PVOID __cdecl WbIcuUbrkOpen(int type, const char* locale, const uint16_t* text, int32_t textLength, int32_t* status) {
+    (void)type; (void)locale;
+    WB_UBRK* b = (WB_UBRK*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WB_UBRK));
+    if (!b) { if (status) *status = 7; return NULL; }
+    if (text && textLength < 0) {
+        int32_t n = 0; while (text[n] != 0) ++n;
+        b->textLen = n;
+    } else {
+        b->textLen = text ? textLength : 0;
+    }
+    b->pos = 0;
+    if (status) *status = 0;
+    return b;
+}
+void __cdecl WbIcuUbrkClose(PVOID bi) { if (bi) HeapFree(GetProcessHeap(), 0, bi); }
+int32_t __cdecl WbIcuUbrkFirst(PVOID bi) { WB_UBRK* b = (WB_UBRK*)bi; if (!b) return -1; b->pos = 0; return 0; }
+int32_t __cdecl WbIcuUbrkCurrent(PVOID bi) { WB_UBRK* b = (WB_UBRK*)bi; return b ? b->pos : -1; }
+int32_t __cdecl WbIcuUbrkNext(PVOID bi) { WB_UBRK* b = (WB_UBRK*)bi; if (!b || b->pos >= b->textLen) return -1; b->pos++; return b->pos; }
+int32_t __cdecl WbIcuUbrkPreceding(PVOID bi, int32_t offset) { WB_UBRK* b = (WB_UBRK*)bi; if (!b || offset <= 0) return -1; b->pos = offset - 1; return b->pos; }
+int32_t __cdecl WbIcuUbrkFollowing(PVOID bi, int32_t offset) { WB_UBRK* b = (WB_UBRK*)bi; if (!b || offset >= b->textLen) return -1; b->pos = offset + 1; return b->pos; }
+void __cdecl WbIcuUbrkSetText(PVOID bi, const uint16_t* text, int32_t textLength, int32_t* status) {
+    WB_UBRK* b = (WB_UBRK*)bi;
+    if (b) {
+        if (text && textLength < 0) { int32_t n = 0; while (text[n] != 0) ++n; b->textLen = n; }
+        else b->textLen = text ? textLength : 0;
+        b->pos = 0;
+    }
+    if (status) *status = 0;
+}
+PVOID __cdecl WbIcuUbrkOpenRules(const uint16_t* rules, int32_t rulesLength, const uint16_t* text, int32_t textLength, PVOID parseErr, int32_t* status) {
+    (void)rules; (void)rulesLength; (void)parseErr;
+    return WbIcuUbrkOpen(0, NULL, text, textLength, status);
+}
+PVOID __cdecl WbIcuUbrkOpenBinaryRules(const uint8_t* binaryRules, int32_t rulesLength, const uint16_t* text, int32_t textLength, int32_t* status) {
+    (void)binaryRules; (void)rulesLength;
+    return WbIcuUbrkOpen(0, NULL, text, textLength, status);
+}

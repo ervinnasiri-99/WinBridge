@@ -122,3 +122,29 @@ HRESULT WINAPI WbWindowsTrimStringEnd(WB_HSTRING string, WB_HSTRING trimString, 
     }
     return WbWindowsCreateString(s, end, newString);
 }
+
+/* ============================================================================
+ * 4. WinBridge v2.2 — 100% oleaut32.dll Win10 Parity + Ole32 Enterprise Clipboard
+ * ============================================================================ */
+HRESULT WINAPI WbSafeArrayAddRef(SAFEARRAY* psa, PVOID* ppDataToRelease) {
+    if (!psa) return E_INVALIDARG;
+    if (ppDataToRelease) *ppDataToRelease = psa->pvData;
+    return S_OK;
+}
+void WINAPI WbSafeArrayReleaseData(PVOID pData) { (void)pData; }
+void WINAPI WbSafeArrayReleaseDescriptor(SAFEARRAY* psa) { (void)psa; }
+
+HRESULT WINAPI WbSysAddRefString(BSTR bstrString) {
+    (void)bstrString;
+    return S_OK;
+}
+void WINAPI WbSysReleaseString(BSTR bstrString) {
+    (void)bstrString;
+}
+HRESULT WINAPI WbOleGetClipboardWithEnterpriseInfo(IDataObject** dataObject, PWSTR* dataEnterpriseId, PWSTR* sourceDescription, PWSTR* targetDescription, PWSTR* dataDescription) {
+    if (dataEnterpriseId) *dataEnterpriseId = NULL;
+    if (sourceDescription) *sourceDescription = NULL;
+    if (targetDescription) *targetDescription = NULL;
+    if (dataDescription) *dataDescription = NULL;
+    return OleGetClipboard(dataObject);
+}

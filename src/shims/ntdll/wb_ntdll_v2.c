@@ -266,3 +266,49 @@ NTSTATUS NTAPI WbLdrUpdatePackageSearchPath(PCWSTR SearchPath) {
     (void)SearchPath;
     return STATUS_SUCCESS;
 }
+
+/* ============================================================================
+ * 5. WinBridge v2.2 — Universal Win10 NTDLL State Separation & Package Identity
+ * ============================================================================ */
+BOOLEAN NTAPI WbRtlIsStateSeparationEnabled(void) {
+    return FALSE;
+}
+
+NTSTATUS NTAPI WbRtlGetPersistedStateLocation(PCWSTR SourceID, PCWSTR CustomValue, PCWSTR DefaultPath, ULONG StateLocationType, PWCHAR TargetPath, ULONG BufferLengthIn, PULONG BufferLengthOut) {
+    (void)SourceID; (void)CustomValue; (void)StateLocationType;
+    if (!DefaultPath) return (NTSTATUS)0xC0000034L; /* STATUS_OBJECT_NAME_NOT_FOUND */
+    ULONG need = (ULONG)((wcslen(DefaultPath) + 1) * sizeof(wchar_t));
+    if (BufferLengthOut) *BufferLengthOut = need;
+    if (!TargetPath || BufferLengthIn < need) return (NTSTATUS)0x80000005L; /* STATUS_BUFFER_OVERFLOW */
+    memcpy(TargetPath, DefaultPath, need);
+    return STATUS_SUCCESS;
+}
+
+NTSTATUS NTAPI WbRtlQueryPackageIdentity(HANDLE TokenHandle, PWSTR PackageFullName, PSIZE_T PackageSize, PWSTR PackageRelativeApplicationId, PSIZE_T AppIdSize, PBOOLEAN Packaged) {
+    (void)TokenHandle; (void)PackageFullName; (void)PackageSize; (void)PackageRelativeApplicationId; (void)AppIdSize;
+    if (Packaged) *Packaged = FALSE;
+    return (NTSTATUS)0xC0000225L; /* STATUS_NOT_FOUND (classic Win32 desktop app) */
+}
+
+NTSTATUS NTAPI WbRtlQueryPackageIdentityEx(HANDLE TokenHandle, PWSTR PackageFullName, PSIZE_T PackageSize, PWSTR PackageRelativeApplicationId, PSIZE_T AppIdSize, PVOID PackageFlags, PBOOLEAN Packaged) {
+    (void)PackageFlags;
+    return WbRtlQueryPackageIdentity(TokenHandle, PackageFullName, PackageSize, PackageRelativeApplicationId, AppIdSize, Packaged);
+}
+
+NTSTATUS NTAPI WbNtCompareSigningLevels(UCHAR First, UCHAR Second) {
+    return (First >= Second) ? STATUS_SUCCESS : (NTSTATUS)0xC0000428L;
+}
+
+VOID NTAPI WbLdrFastFailInLoaderCallout(void) {
+    __fastfail(1);
+}
+
+static char g_PlaceholderMode = 2; /* PHCM_EXPOSE_PLACEHOLDERS */
+char NTAPI WbRtlSetProcessPlaceholderCompatibilityMode(char Mode) {
+    char prev = g_PlaceholderMode;
+    g_PlaceholderMode = Mode;
+    return prev;
+}
+char NTAPI WbRtlQueryProcessPlaceholderCompatibilityMode(void) {
+    return g_PlaceholderMode;
+}

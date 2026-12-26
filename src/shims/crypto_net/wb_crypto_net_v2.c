@@ -163,3 +163,21 @@ HRESULT WINAPI WbEdpGetContextForWindow(HWND window, PVOID* context) {
     return S_OK;
 }
 HRESULT WINAPI WbEdpFreeContext(PVOID context) { (void)context; return S_OK; }
+
+/* ============================================================================
+ * 5. WinBridge v2.2 — 100% Public bcryptprimitives Parity + WinInet Win10 APIs
+ * ============================================================================ */
+BOOL WINAPI WbProcessPrngGuid(GUID* pGuid) {
+    if (!pGuid) return FALSE;
+    return BCryptGenRandom(NULL, (PUCHAR)pGuid, sizeof(GUID), BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0;
+}
+
+BOOL WINAPI WbInternetSetSecureLegacyServersAppCompat(void) {
+    return TRUE;
+}
+
+DWORD WINAPI WbHttpIsHostHstsEnabled(PCWSTR pcwszUrl, PBOOL pfIsHsts) {
+    (void)pcwszUrl;
+    if (pfIsHsts) *pfIsHsts = FALSE;
+    return ERROR_SUCCESS;
+}

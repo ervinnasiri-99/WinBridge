@@ -36,3 +36,9 @@ EXPORTS
     CoGetModuleArchitecture        = WbCoGetModuleArchitecture
     WindowsTrimStringStart         = WbWindowsTrimStringStart
     WindowsTrimStringEnd           = WbWindowsTrimStringEnd
+    SafeArrayAddRef                = WbSafeArrayAddRef
+    SafeArrayReleaseData           = WbSafeArrayReleaseData
+    SafeArrayReleaseDescriptor     = WbSafeArrayReleaseDescriptor
+    SysAddRefString                = WbSysAddRefString
+    SysReleaseString               = WbSysReleaseString
+    OleGetClipboardWithEnterpriseInfo = WbOleGetClipboardWithEnterpriseInfo

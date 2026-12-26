@@ -418,11 +418,67 @@ HRESULT WINAPI WbRoGetAgileReference(int options, REFIID riid, IUnknown* pUnk, I
     return S_OK;
 }
 
-/* CoreMessaging.dll shim (OBS 33 libobs-winrt.dll, WinUI/WinRT helpers) */
+/* CoreMessaging.dll shim (Godot 4.8, OBS 33 libobs-winrt.dll, WinUI/WinRT helpers) */
+typedef struct _WB_DISPATCHER_QUEUE_CTRL WB_DISPATCHER_QUEUE_CTRL;
+typedef struct _WB_DQC_VTBL {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(WB_DISPATCHER_QUEUE_CTRL*, REFIID, void**);
+    ULONG   (STDMETHODCALLTYPE *AddRef)(WB_DISPATCHER_QUEUE_CTRL*);
+    ULONG   (STDMETHODCALLTYPE *Release)(WB_DISPATCHER_QUEUE_CTRL*);
+    HRESULT (STDMETHODCALLTYPE *GetIids)(WB_DISPATCHER_QUEUE_CTRL*, ULONG*, IID**);
+    HRESULT (STDMETHODCALLTYPE *GetRuntimeClassName)(WB_DISPATCHER_QUEUE_CTRL*, WB_HSTRING*);
+    HRESULT (STDMETHODCALLTYPE *GetTrustLevel)(WB_DISPATCHER_QUEUE_CTRL*, int*);
+    HRESULT (STDMETHODCALLTYPE *get_DispatcherQueue)(WB_DISPATCHER_QUEUE_CTRL*, void**);
+    HRESULT (STDMETHODCALLTYPE *ShutdownQueueAsync)(WB_DISPATCHER_QUEUE_CTRL*, void**);
+} WB_DQC_VTBL;
+
+struct _WB_DISPATCHER_QUEUE_CTRL {
+    const WB_DQC_VTBL* lpVtbl;
+    volatile long      refCount;
+};
+
+static HRESULT STDMETHODCALLTYPE WbDqc_QI(WB_DISPATCHER_QUEUE_CTRL* s, REFIID r, void** p) {
+    (void)r; if (!p) return E_POINTER; InterlockedIncrement(&s->refCount); *p = s; return S_OK;
+}
+static ULONG STDMETHODCALLTYPE WbDqc_AddRef(WB_DISPATCHER_QUEUE_CTRL* s) { return (ULONG)InterlockedIncrement(&s->refCount); }
+static ULONG STDMETHODCALLTYPE WbDqc_Release(WB_DISPATCHER_QUEUE_CTRL* s) {
+    ULONG r = (ULONG)InterlockedDecrement(&s->refCount);
+    if (r == 0) HeapFree(GetProcessHeap(), 0, s);
+    return r;
+}
+static HRESULT STDMETHODCALLTYPE WbDqc_GetIids(WB_DISPATCHER_QUEUE_CTRL* s, ULONG* c, IID** ids) {
+    (void)s; if (c) *c = 0; if (ids) *ids = NULL; return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE WbDqc_GetName(WB_DISPATCHER_QUEUE_CTRL* s, WB_HSTRING* n) {
+    (void)s; return WbWindowsCreateString(L"Windows.System.DispatcherQueueController", 40, n);
+}
+static HRESULT STDMETHODCALLTYPE WbDqc_GetTrust(WB_DISPATCHER_QUEUE_CTRL* s, int* lvl) {
+    (void)s; if (lvl) *lvl = 0; return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE WbDqc_GetQueue(WB_DISPATCHER_QUEUE_CTRL* s, void** outQ) {
+    if (!outQ) return E_POINTER;
+    InterlockedIncrement(&s->refCount);
+    *outQ = s;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE WbDqc_Shutdown(WB_DISPATCHER_QUEUE_CTRL* s, void** outAsync) {
+    (void)s; if (outAsync) *outAsync = NULL; return S_OK;
+}
+
+static const WB_DQC_VTBL g_WbDqcVtbl = {
+    WbDqc_QI, WbDqc_AddRef, WbDqc_Release,
+    WbDqc_GetIids, WbDqc_GetName, WbDqc_GetTrust,
+    WbDqc_GetQueue, WbDqc_Shutdown
+};
+
 HRESULT WINAPI WbCreateDispatcherQueueController(PVOID options, PVOID* dispatcherQueueController) {
     (void)options;
-    if (dispatcherQueueController) *dispatcherQueueController = NULL;
-    return E_NOTIMPL;
+    if (!dispatcherQueueController) return E_POINTER;
+    WB_DISPATCHER_QUEUE_CTRL* obj = (WB_DISPATCHER_QUEUE_CTRL*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(WB_DISPATCHER_QUEUE_CTRL));
+    if (!obj) return E_OUTOFMEMORY;
+    obj->lpVtbl   = &g_WbDqcVtbl;
+    obj->refCount = 1;
+    *dispatcherQueueController = obj;
+    return S_OK;
 }
 
 HRESULT WINAPI WbRoGetActivationFactory(WB_HSTRING activatableClassId, REFIID iid, void** factory) {
