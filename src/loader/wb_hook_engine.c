@@ -206,8 +206,16 @@ static int WbMapDllToShimW(const wchar_t* dllName, wchar_t* outShim, uint32_t ou
         WbWcsICmp(base, L"d3d12.dll") == 0  || WbWcsICmp(base, L"d3d12") == 0  ||
         WbWcsICmp(base, L"d3d12core.dll") == 0 ||
         WbWcsICmp(base, L"dcomp.dll") == 0  || WbWcsICmp(base, L"dcomp") == 0  ||
-        WbWcsICmp(base, L"xaudio2_9.dll") == 0 || WbWcsICmp(base, L"xaudio2_8.dll") == 0) {
+        WbWcsICmp(base, L"xaudio2_9.dll") == 0 || WbWcsICmp(base, L"xaudio2_9redist.dll") == 0 ||
+        WbWcsICmp(base, L"xaudio2_8.dll") == 0 ||
+        WbWcsICmp(base, L"xinput1_4.dll") == 0 || WbWcsICmp(base, L"xinputuap.dll") == 0 ||
+        WbWcsICmp(base, L"gameinput.dll") == 0 ||
+        WbWcsICmp(base, L"dstorage.dll") == 0 || WbWcsICmp(base, L"dstoragecore.dll") == 0) {
         WbWcsCopy(outShim, outChars, L"wb_dx.dll");
+        return 1;
+    }
+    if (WbWcsICmp(base, L"conpty.dll") == 0 || WbWcsICmp(base, L"conpty") == 0) {
+        WbWcsCopy(outShim, outChars, L"wb_kernel.dll");
         return 1;
     }
     if (WbWcsICmp(base, L"bcryptprimitives.dll") == 0 || WbWcsICmp(base, L"webauthn.dll") == 0 ||
@@ -432,12 +440,20 @@ static FARPROC WINAPI WbHookedGetProcAddress(HMODULE hModule, LPCSTR lpProcName)
     }
 
     FARPROC nativeFn = g_OrigGetProcAddress ? g_OrigGetProcAddress(hModule, lpProcName) : NULL;
-    /* Direct2D 1.3 (ID2D1Factory3..7) & DirectWrite 3..5 COM upgrade proxy on Win7/Win8.1 */
+    /* Direct2D 1.3 (ID2D1Factory3..7), DirectWrite 3..5 & DXGI 1.4..1.6 COM upgrade proxies on Win7/Win8.1 */
     if (isName && g_WbHostOs != WB_HOST_WIN10_PLUS) {
         if (WbStrICmpA(lpProcName, "D2D1CreateFactory") == 0 || WbStrICmpA(lpProcName, "DWriteCreateFactory") == 0) {
             if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
                 HMODULE hD2dShim = WbLoadShimByIndex(6); /* wb_d2d_dwrite.dll */
                 void* pProxy = hD2dShim ? WbGetModuleExportA(hD2dShim, lpProcName) : NULL;
+                g_HookReentrant = 0;
+                if (pProxy) return (FARPROC)pProxy;
+            }
+        }
+        if (WbStrICmpA(lpProcName, "CreateDXGIFactory1") == 0 || WbStrICmpA(lpProcName, "CreateDXGIFactory2") == 0) {
+            if (_InterlockedCompareExchange(&g_HookReentrant, 1, 0) == 0) {
+                HMODULE hDxShim = WbLoadShimByIndex(5); /* wb_dx.dll */
+                void* pProxy = hDxShim ? WbGetModuleExportA(hDxShim, lpProcName) : NULL;
                 g_HookReentrant = 0;
                 if (pProxy) return (FARPROC)pProxy;
             }
@@ -959,7 +975,19 @@ static PVOID WbResolveKernelExport(const char* name) {
     return fn;
 }
 
-/* Lazy zero-LoaderLock trampolines for D2D1 1.3, DWrite 5 & AF_UNIX (never load DLLs inside DllMain!) */
+/* Lazy zero-LoaderLock trampolines for D2D1 1.3, DWrite 5, DXGI 1.4-1.6 & AF_UNIX (never load DLLs inside DllMain!) */
+static LONG WINAPI WbLazyCreateDXGIFactory1(const void* riid, void** out) {
+    typedef LONG (WINAPI *PFN_DXGI1)(const void*, void**);
+    HMODULE h = WbLoadShimByIndex(5);
+    PFN_DXGI1 fn = h ? (PFN_DXGI1)WbGetModuleExportA(h, "CreateDXGIFactory1") : NULL;
+    return fn ? fn(riid, out) : (LONG)0x80004001L;
+}
+static LONG WINAPI WbLazyCreateDXGIFactory2(UINT flags, const void* riid, void** out) {
+    typedef LONG (WINAPI *PFN_DXGI2)(UINT, const void*, void**);
+    HMODULE h = WbLoadShimByIndex(5);
+    PFN_DXGI2 fn = h ? (PFN_DXGI2)WbGetModuleExportA(h, "CreateDXGIFactory2") : NULL;
+    return fn ? fn(flags, riid, out) : (LONG)0x80004001L;
+}
 static LONG WINAPI WbLazyD2D1CreateFactory(DWORD type, const void* riid, const void* opts, void** out) {
     typedef LONG (WINAPI *PFN_D2D)(DWORD, const void*, const void*, void**);
     HMODULE h = WbLoadShimByIndex(6);
@@ -1081,8 +1109,10 @@ static void WbHookSingleModule(HMODULE mod) {
     hits += WbHookPatchIat(mod, "user32.dll",   "OemKeyScan",          (void*)WbHookedGetDpiForSystemSentinel, NULL);
     hits += WbHookPatchIat(mod, "kernel32.dll", "GlobalFix",           (void*)WbHookedGetSystemCpuSetInfoSentinel, NULL);
 
-    /* On real Win7/Win8.1, install zero-LoaderLock lazy trampolines for D2D1 1.3, DWrite 5 & AF_UNIX! */
+    /* On real Win7/Win8.1, install zero-LoaderLock lazy trampolines for DXGI 1.4-1.6, D2D1 1.3, DWrite 5 & AF_UNIX! */
     if (g_WbHostOs != WB_HOST_WIN10_PLUS) {
+        hits += WbHookPatchIat(mod, "dxgi.dll",   "CreateDXGIFactory1",  (void*)WbLazyCreateDXGIFactory1,  NULL);
+        hits += WbHookPatchIat(mod, "dxgi.dll",   "CreateDXGIFactory2",  (void*)WbLazyCreateDXGIFactory2,  NULL);
         hits += WbHookPatchIat(mod, "d2d1.dll",   "D2D1CreateFactory",   (void*)WbLazyD2D1CreateFactory,   NULL);
         hits += WbHookPatchIat(mod, "dwrite.dll", "DWriteCreateFactory", (void*)WbLazyDWriteCreateFactory, NULL);
         hits += WbHookPatchIat(mod, "ws2_32.dll", "socket",              (void*)WbLazySocket,              NULL);

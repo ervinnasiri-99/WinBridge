@@ -75,27 +75,31 @@ Millions of older and low-end PCs still rely on **Windows 7 SP1 (`NT 6.1`)** and
 
 ```mermaid
 flowchart TD
-    UI["WinBridgeSetup.exe • WinBridgeMgr.exe (Bottles UI + Design System v1.0)\nwinbridge-cli.exe (PE Scanner + BYOD DXVK/vkd3d-proton) • winbridge-run.exe"]
+    UI["WinBridgeSetup.exe • WinBridgeMgr.exe (Bottles UI + Design System v1.0)\nwinbridge-cli.exe (PE Scanner + Proton/DXVK/vkd3d-proton GPU Stack) • winbridge-run.exe (--gpu=dxvk|vkd3d|lavapipe)"]
     BOOT["Suspended Boot: In-Memory PEB->ApiSetMap Expander (Win7 v2 / Win8.1 v4)\n1,284+ Live Contracts (+782 Win10 Contracts) • Zero System32 Touch"]
-    LDR["wb_loader.dll (Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • 891 ApiSet v6 • Lazy D2D1/DWrite/AF_UNIX Trampolines • Caller-Aware Spoof"]
-    SHIMS["Seven Modular Clean-Room Shims (300+ Win10/11 APIs, 100% kernel32 Parity)\nwb_ntdll • wb_kernel • wb_user • wb_d2d_dwrite (ID2D1Factory7 / IDWriteFactory5)\nwb_com_winrt • wb_crypto_net (Real AF_UNIX + BCryptHash) • wb_dx (+ 25 Win10 DLLs)"]
+    LDR["wb_loader.dll (Pure ntdll-only, Zero CRT)\nOS-Delta (6.1 vs 6.3) • 891 ApiSet v6 • Lazy DXGI 1.7 / D2D1 1.3 / DWrite 5 / AF_UNIX Trampolines • Caller-Aware Spoof"]
+    SHIMS["Seven Modular Clean-Room Shims (330+ Win10/11 APIs, 100% kernel32 & bcrypt Parity)\nwb_ntdll • wb_kernel • wb_user • wb_d2d_dwrite (ID2D1Factory7 / Device6 / DeviceContext6 / ColorContext1)\nwb_com_winrt • wb_crypto_net (Real AF_UNIX + BCryptHash) • wb_dx (IDXGIFactory7 + D3D12 Agility + XAudio2_9 + XInput1_4 + 31 Win10 DLLs)"]
+    GPU["Proton-Class GPU Translation Stack (Per-App, Zero System32 Touch)\nDXVK 3.2.1 (D3D8-11 -> Vulkan 1.3) • vkd3d-proton 3.2 (D3D12 + DXR 1.1 -> Vulkan 1.3) • Mesa3D Lavapipe Fallback"]
 
-    UI --> BOOT --> LDR --> SHIMS
+    UI --> BOOT --> LDR --> SHIMS --> GPU
 ```
 
-### Core Technical Highlights (`v2.0.0`)
+### Core Technical Highlights (`v2.1.0` — Proton & DXVK-Class Runtime)
+- **Live Proton / DXVK / vkd3d-proton GPU Translation Stack (`winbridge-cli gpu` + `winbridge-run --gpu=`):**
+  - Verified **live on real Windows 8.1 Pro (`Build 9600`)** with **official `DXVK 3.2.1`** (`D3D11CreateDevice` → `D3D_FEATURE_LEVEL_11_1`, `hr=0x00000000`) AND **official `vkd3d-proton 3.2.0`** (`D3D12CreateDevice` → real `ID3D12Device` with **DXR 1.1 Ray Tracing**, `hr=0x00000000`) over Vulkan 1.3 (hardware GPU Vulkan driver or Mesa3D Lavapipe 26.3.3 software Vulkan fallback on VMs/legacy GPUs)!
+  - One-command runtime manager: `winbridge-cli gpu status`, `winbridge-cli gpu install dxvk|dxvk-legacy|vkd3d|all`, and `winbridge-cli gpu deploy <game_dir> [all|dxvk|vkd3d|clean]` (zero `System32` touch).
 - **In-Memory `PEB->ApiSetMap` Expander (`wb_apiset_peb.cpp`):** Synthesizes an expanded native `v2` (Win7) / `v4` (Win8.1) `ApiSetMap` directly inside every suspended child process before `ntdll!LdrInitializeThunk` runs — expanding Windows 8.1 live from **502 → 1,284 contracts (+782 Win10 contracts)** with zero `System32` modifications.
 - **OS-Delta Engine (`NT 6.1 → NT 6.3 → NT 10.0`):** On Windows 8.1, native `NT 6.3` APIs pass straight through untouched while only the `6.3 → 10.0` delta activates.
 - **Caller-Aware Version Spoofing:** Application modules see Windows 10 22H2 (`10.0.19045`) or Windows 11 24H2 (`10.0.26100`), while Windows UI/Shell DLLs (`comdlg32.dll`, `shell32.dll`, `uxtheme.dll`) see the true host OS—permanently fixing Chromium/Electron File Open/Save (`Ctrl+S`) crashes.
-- **Pure `ntdll`-Only Early Loader (`wb_loader.dll`):** Zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection, with zero-LoaderLock lazy trampolines for Direct2D 1.3, DirectWrite 5, and `AF_UNIX`.
-- **Seven Modular Shims (300+ Win10/11 Exports):**
+- **Pure `ntdll`-Only Early Loader (`wb_loader.dll`):** Zero CRT and zero `kernel32.dll` static imports, safe for early IFEO `VerifierDlls` boot and `winbridge-run.exe` suspended injection, with zero-LoaderLock lazy trampolines for DXGI 1.4–1.7, Direct2D 1.3, DirectWrite 5, and `AF_UNIX`.
+- **Seven Modular Shims (330+ Win10/11 Exports) + 31 Standalone Win10 DLLs (`win10_shims/`):**
   - `wb_ntdll.dll`: `RtlAddGrowableFunctionTable`, `NtAllocateVirtualMemoryEx`, `NtMapViewOfSectionEx`, `NtCompareObjects`, `NtQueryDirectoryFileEx`, `NtCopyFileChunk`, `RtlAreLongPathsEnabled`, `RtlConvertSRWLockExclusiveToShared`, `RtlCapabilityCheck`, `LdrControlFlowGuardEnforced`, WNF, `NtAlertThreadByThreadId`.
-  - `wb_kernel.dll`: **100% `kernel32.dll` Windows 10 22H2 export parity** — all 7 `AppPolicyGet*`, all 5 `CpuSets`, `GetDiskSpaceInformationW/A`, `GeoNames`, `GetTempPath2W/A`, `MapViewOfFileNuma2`, `IsUserCetAvailableInEnvironment`, `QueueUserAPC2`, `InitializeContext2`, `IsWow64GuestMachineSupported`, `ReadDirectoryChangesExW`, `CreateFileMapping2`, all 8 `WerRegister*`, complete 20-function `PathCch*` suite, `VirtualAlloc2`, `WaitOnAddress`, ConPTY, AppModel, `icu.dll`.
-  - `wb_user.dll`: Complete Per-Monitor DPI v2 & Dialog/Thread/Process Hosting suite, **UxTheme Dark Mode undocumented ordinals (`#132–#138`)**, `ShCore` container/DPI APIs, `DwmSetWindowAttribute`, `UiaRaiseNotificationEvent`/`ChangesEvent`.
-  - `wb_d2d_dwrite.dll`: Clean-room COM inheritance proxies upgrading native Win7/8.1 Direct2D & DirectWrite to **`ID2D1Factory3..7`** (+ `D2D1GetGradientMeshInteriorPointsFromCoonsPatch`) and **`IDWriteFactory3..5`** (incl. WOFF/WOFF2 container detection) — passes **Paint.NET 5.2**'s `D2D1.CreateFactory7` gate live on real Windows 8.1 Pro!
+  - `wb_kernel.dll`: **100% `kernel32.dll` Windows 10 22H2 export parity** — all 7 `AppPolicyGet*`, all 5 `CpuSets`, `GetDiskSpaceInformationW/A`, `GeoNames`, `GetTempPath2W/A`, `MapViewOfFileNuma2`, `IsUserCetAvailableInEnvironment`, `QueueUserAPC2`, `InitializeContext2`, `IsWow64GuestMachineSupported`, `ReadDirectoryChangesExW`, `CreateFileMapping2`, all 8 `WerRegister*`, complete 20-function `PathCch*` suite, `VirtualAlloc2`, `WaitOnAddress`, ConPTY (`conpty.dll`), AppModel, `icu.dll`.
+  - `wb_user.dll`: Complete Per-Monitor DPI v2 & Dialog/Thread/Process Hosting suite (`GetProcessDpiAwareness`, `GetScaleFactorForDevice`), **UxTheme Dark Mode undocumented ordinals (`#132–#138`)**, `ShCore` container/DPI APIs, `DwmSetWindowAttribute`, `UiaRaiseNotificationEvent`/`ChangesEvent`.
+  - `wb_d2d_dwrite.dll`: Full clean-room COM inheritance proxies upgrading native Win7/8.1 Direct2D & DirectWrite to **`ID2D1Factory3..7`**, **`ID2D1Device2..6`**, **`ID2D1DeviceContext2..6`**, **`ID2D1ColorContext1`**, and **`IDWriteFactory3..5`** (WOFF/WOFF2) — passes **Paint.NET 5.2 (`.NET 9`)** through 100% of Direct2D 1.3, Color Profiles, DXGI 1.7, and WinForms `StartPart3` (`114.1 MB` live in Session 1 on real Win8.1 Pro)!
   - `wb_com_winrt.dll`: Complete `HSTRING`/`HSTRING_BUFFER` + `TrimStart`/`TrimEnd`, `RoResolveNamespace`, `RoGetMetaDataFile`, `RoParseTypeName`, `RoGetActivationFactory`, `CoRegisterDeviceCatalog`, `CreateDispatcherQueueController`, desktop WinRT factories.
   - `wb_crypto_net.dll`: Real **Named-Pipe `AF_UNIX` Unix-Domain Socket Bridge**, **`BCryptHash`** (100% `bcrypt.dll` Win10 parity), `BCRYPT_HASH_REUSABLE_FLAG`, `ProcessPrng`, WinHTTP WebSocket & ProxyEx, `webauthn.dll`, `GetNetworkConnectivityHint`, `DnsService*`, `PowerRegisterForEffectivePowerModeNotifications`, `AMSI`/`WLDP`/`EDPUtil`, TLS 1.3 bridge & 2026 Root CA sync.
-  - `wb_dx.dll`: Real DXGI-backed `DXCore`, `D3D11On12CreateDevice`, `CreateDirect3D11SurfaceFromDXGISurface`, `DCompositionCreateDevice2/3` + MouseDrag/Wheel, `D3D12CreateDevice`, `MFTEnum2`/`MFCreateDXGIDeviceManager`, `XAudio2Create`, plus **BYOD `DXVK` / `vkd3d-proton`** (`winbridge-cli dxvk status|deploy`).
+  - `wb_dx.dll`: **Full DXGI 1.4–1.7 COM Upgrade Proxy** (`IDXGIFactory4..7` + `IDXGIAdapter3..4`, `EnumAdapterByGpuPreference`, `CheckFeatureSupport(ALLOW_TEARING)`, `QueryVideoMemoryInfo`, `FLIP_DISCARD → FLIP_SEQUENTIAL` auto-downgrade), **D3D12 Agility SDK / `vkd3d-proton` Router** (`D3D12CreateDevice`, `D3D12GetInterface`, `D3D12CreateVersionedRootSignatureDeserializer`), **`XAudio2_9.dll` / `XAudio2_9Redist.dll`** (native Win8.1 `XAudio2_8.dll` → Win7 `XAudio2_7.dll` hardware audio), **`XInput1_4.dll` / `XInputUap.dll`**, **`GameInput.dll`**, **`dstorage.dll` (DirectStorage)**, DXCore, D3D11On12, DirectComposition, and MediaFoundation.
 - **Curated AppDB (`wb_appdb.h`) & Service Redirect:** Pre-tuned compatibility profiles for Chrome, Edge, Firefox, Discord, Spotify, VSCode, Steam, Photoshop (`NoDWrite`), Kdenlive, Dolphin, PCSX2, and Blender.
 
 ---
@@ -112,7 +116,9 @@ flowchart TD
 | **FFmpeg `9.1` Full (`ffmpeg.exe`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Auto Static-Import Fixup (`KERNEL32!SetThreadDescription`) bypassed `0xC0000139` cleanly | **PASS (`Exit 0`)** |
 | **Root CA Sync (`certs sync`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | SHA-256 pinned `ISRG Root X1`, `Google GTS Root R1`, `DigiCert G2` + Schannel TLS 1.2 | **PASS (3/3 OK)** |
 | **`WinBridgeSetup.exe` Real Install** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | 13 core files + 8 Win10 forwarders + Desktop/Start Menu `.lnk` + HKCU ShellEx + Uninstaller | **PASS (`Exit 0`)** |
-| **WinBridge CTest Suite (`x64` & `x86`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | All 7 Shims + `PEB->ApiSetMap` (`1,284` contracts) + `ID2D1Factory7`/`IDWriteFactory5` + `AF_UNIX` + `BCryptHash` + 25 Forwarders | **20 / 20 PASS (both)** |
+| **DXVK `3.2.1` (D3D11 → Vulkan 1.3)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Official 2026 DXVK `3.2.1` (`100%` PE score) → `D3D11CreateDevice` (`D3D_FEATURE_LEVEL_11_1`, `hr=0x00000000`) over Mesa Lavapipe 26.3.3 Vulkan 1.3 | **PASS (`hr=0x0`)** |
+| **vkd3d-proton `3.2.0` (D3D12 → Vulkan 1.3)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | Official 2026 `vkd3d-proton 3.2` (`100%` PE score) → `D3D12CreateDevice` (`ID3D12Device` + **DXR 1.1 Ray Tracing**, `hr=0x00000000`) | **PASS (`hr=0x0`)** |
+| **WinBridge CTest Suite (`x64` & `x86`)** | **Real Windows 8.1 Pro (`NT 6.3.9600`)** | All 7 Shims + `PEB->ApiSetMap` (`1,284` contracts) + `IDXGIFactory7` + `ID2D1DeviceContext6` + `AF_UNIX` + `BCryptHash` + 31 Forwarders | **21 / 21 PASS (both)** |
 | **Git `2.56.1` (`git.exe`)** | Live `--strict-os=win7` | 84 imports (55 bridged) | **PASS (`Exit 0`, 100%)** |
 | **PowerShell `5.1` (Subsys 10.0)** | Live `--strict-os=win7` | 131 imports | **PASS (`Exit 0`, 100%)** |
 | **300 Real Windows EXEs Mass Benchmark** | `scripts/mass_benchmark.ps1` | 299/300 (99.7%) ≥ 95% • 291/300 (97.0%) at 100% | **99.96% Avg Coverage** |

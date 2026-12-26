@@ -141,6 +141,24 @@ BOOL WINAPI WbShouldSystemUseDarkMode(void) {
 /* ============================================================================
  * 3. ShCore, DWM & UIAutomationCore Win10 Extensions
  * ============================================================================ */
+HRESULT WINAPI WbGetProcessDpiAwareness(HANDLE hprocess, int* value) {
+    if (!value) return E_INVALIDARG;
+    /* Delegate to native shcore.dll on Win8.1+, fallback to PerMonitorAware (2) on Win7 */
+    HMODULE hSh = LoadLibraryW(L"shcore.dll");
+    if (hSh) {
+        typedef HRESULT (WINAPI *PFN_GPDA)(HANDLE, int*);
+        PFN_GPDA fn = (PFN_GPDA)GetProcAddress(hSh, "GetProcessDpiAwareness");
+        if (fn) return fn(hprocess, value);
+    }
+    *value = 2; /* PROCESS_PER_MONITOR_DPI_AWARE */
+    return S_OK;
+}
+
+int WINAPI WbGetScaleFactorForDevice(int deviceType) {
+    (void)deviceType;
+    return 100; /* DEVICE_SCALE_FACTOR SCALE_100_PERCENT */
+}
+
 UINT WINAPI WbGetDpiForShellUIComponent(int component) {
     (void)component;
     return WbGetSystemDpiForProcess(NULL);

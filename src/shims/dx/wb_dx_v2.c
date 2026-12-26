@@ -101,3 +101,113 @@ HRESULT WINAPI WbMFSetMinimumMemoryAlignment(DWORD alignment) {
     (void)alignment;
     return S_OK;
 }
+
+/* ============================================================================
+ * 3. Proton-Class Gaming Shims: XInput 1.4/UAP -> 1.3/9_1_0, GameInput, DirectStorage
+ * ============================================================================ */
+static HMODULE WbLoadNativeXInput(void) {
+    static HMODULE s_XInput = NULL;
+    static LONG    s_Loaded = 0;
+    if (InterlockedCompareExchange(&s_Loaded, 1, 0) == 0) {
+        HMODULE h = LoadLibraryW(L"xinput1_4.dll");
+        if (!h) h = LoadLibraryW(L"xinput1_3.dll");
+        if (!h) h = LoadLibraryW(L"xinput9_1_0.dll");
+        s_XInput = h;
+    }
+    return s_XInput;
+}
+
+DWORD WINAPI WbXInputGetState(DWORD dwUserIndex, void* pState) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef DWORD (WINAPI *PFN_XI)(DWORD, void*);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputGetState");
+        if (fn) return fn(dwUserIndex, pState);
+    }
+    return ERROR_DEVICE_NOT_CONNECTED;
+}
+
+DWORD WINAPI WbXInputSetState(DWORD dwUserIndex, void* pVibration) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef DWORD (WINAPI *PFN_XI)(DWORD, void*);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputSetState");
+        if (fn) return fn(dwUserIndex, pVibration);
+    }
+    return ERROR_DEVICE_NOT_CONNECTED;
+}
+
+DWORD WINAPI WbXInputGetCapabilities(DWORD dwUserIndex, DWORD dwFlags, void* pCaps) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef DWORD (WINAPI *PFN_XI)(DWORD, DWORD, void*);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputGetCapabilities");
+        if (fn) return fn(dwUserIndex, dwFlags, pCaps);
+    }
+    return ERROR_DEVICE_NOT_CONNECTED;
+}
+
+void WINAPI WbXInputEnable(BOOL enable) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef void (WINAPI *PFN_XI)(BOOL);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputEnable");
+        if (fn) fn(enable);
+    }
+}
+
+DWORD WINAPI WbXInputGetBatteryInformation(DWORD dwUserIndex, BYTE devType, void* pBattery) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef DWORD (WINAPI *PFN_XI)(DWORD, BYTE, void*);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputGetBatteryInformation");
+        if (fn) return fn(dwUserIndex, devType, pBattery);
+    }
+    return ERROR_DEVICE_NOT_CONNECTED;
+}
+
+DWORD WINAPI WbXInputGetKeystroke(DWORD dwUserIndex, DWORD dwReserved, void* pKeystroke) {
+    HMODULE h = WbLoadNativeXInput();
+    if (h) {
+        typedef DWORD (WINAPI *PFN_XI)(DWORD, DWORD, void*);
+        PFN_XI fn = (PFN_XI)GetProcAddress(h, "XInputGetKeystroke");
+        if (fn) return fn(dwUserIndex, dwReserved, pKeystroke);
+    }
+    return ERROR_EMPTY;
+}
+
+DWORD WINAPI WbXInputGetAudioDeviceIds(DWORD dwUserIndex, LPWSTR pRenderId, UINT* pRenderCount, LPWSTR pCaptureId, UINT* pCaptureCount) {
+    (void)dwUserIndex;
+    if (pRenderId && pRenderCount && *pRenderCount > 0) pRenderId[0] = L'\0';
+    if (pCaptureId && pCaptureCount && *pCaptureCount > 0) pCaptureId[0] = L'\0';
+    if (pRenderCount) *pRenderCount = 0;
+    if (pCaptureCount) *pCaptureCount = 0;
+    return ERROR_DEVICE_NOT_CONNECTED;
+}
+
+HRESULT WINAPI WbGameInputCreate(void** ppGameInput) {
+    if (ppGameInput) *ppGameInput = NULL;
+    return E_NOINTERFACE; /* Clean fallback to XInput/DirectInput/RawInput */
+}
+
+HRESULT WINAPI WbDStorageGetFactory(REFIID riid, void** ppv) {
+    (void)riid;
+    if (ppv) *ppv = NULL;
+    return E_NOINTERFACE; /* Clean fallback to standard Win32 async file I/O */
+}
+
+HRESULT WINAPI WbDStorageSetConfiguration(const void* config) {
+    (void)config;
+    return S_OK;
+}
+
+HRESULT WINAPI WbDStorageSetConfiguration1(const void* config) {
+    (void)config;
+    return S_OK;
+}
+
+HRESULT WINAPI WbDStorageCreateCompressionCodec(UINT32 format, UINT32 numThreads, REFIID riid, void** ppv) {
+    (void)format; (void)numThreads; (void)riid;
+    if (ppv) *ppv = NULL;
+    return E_NOINTERFACE;
+}

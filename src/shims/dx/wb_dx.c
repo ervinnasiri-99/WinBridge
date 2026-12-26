@@ -297,50 +297,73 @@ HRESULT WINAPI WbDCompositionCreateDevice3(IUnknown* renderingDevice, REFIID iid
 }
 
 /* ============================================================================
- * 4. DXGI 1.4-1.6, BYOD Win8.1 DXGI & D3D12 Backend Router (v0.5)
+ * 4. D3D12 Agility SDK & vkd3d-proton Backend Router (v2.1)
  * ============================================================================ */
-static HMODULE WbTryLoadByodWin81Dxgi(void) {
-    HMODULE h = LoadLibraryW(L"byod\\win81\\dxgi.dll");
-    if (!h) h = LoadLibraryW(L"dxgi_win81.dll");
-    return h;
-}
-
-HRESULT WINAPI WbCreateDXGIFactory2(UINT Flags, REFIID riid, void** ppFactory) {
-    HMODULE byod = WbTryLoadByodWin81Dxgi();
-    if (byod) {
-        typedef HRESULT (WINAPI *PFN_CreateDXGIFactory2)(UINT, REFIID, void**);
-        PFN_CreateDXGIFactory2 fn = (PFN_CreateDXGIFactory2)GetProcAddress(byod, "CreateDXGIFactory2");
-        if (fn) {
-            WbLogEvent(WB_LOG_INFO, "wb_dx", "CreateDXGIFactory2 routed via BYOD Win8.1 dxgi.dll");
-            return fn(Flags, riid, ppFactory);
-        }
-    }
-    (void)Flags;
-    return CreateDXGIFactory1(riid, ppFactory);
-}
-
 static HMODULE WbTryLoadD3D12Backend(void) {
+    static HMODULE s_Backend = NULL;
+    static LONG    s_Probed  = 0;
+    if (InterlockedCompareExchange(&s_Probed, 1, 0) != 0) {
+        return s_Backend;
+    }
+
+    /* 1. Explicit env override (e.g. WINBRIDGE_VKD3D_DIR set by winbridge-run --gpu=vkd3d) */
+    wchar_t envDir[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableW(L"WINBRIDGE_VKD3D_DIR", envDir, MAX_PATH) > 0) {
+        wchar_t path[MAX_PATH * 2];
+        lstrcpynW(path, envDir, MAX_PATH);
+        lstrcatW(path, L"\\d3d12.dll");
+        HMODULE h = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (h) { s_Backend = h; return h; }
+    }
+
+    /* 2. Local / sibling backend DLLs */
     static const wchar_t* kBackends[] = {
-        L"d3d12_wddm2.dll",
         L"vkd3d_d3d12.dll",
-        L"d3d12on7.dll"
+        L"d3d12_vkd3d.dll",
+        L"d3d12_wddm2.dll",
+        L"d3d12on7.dll",
+        L"byod_gpu\\d3d12.dll"
     };
-    for (int i = 0; i < 3; ++i) {
-        HMODULE h = LoadLibraryW(kBackends[i]);
-        if (h) return h;
+    for (int i = 0; i < 5; ++i) {
+        HMODULE h = LoadLibraryExW(kBackends[i], NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (h) { s_Backend = h; return h; }
+    }
+
+    /* 3. WinBridge managed runtime cache (%LOCALAPPDATA%\WinBridge\runtimes\vkd3d-proton\<arch>\d3d12.dll) */
+    wchar_t localApp[MAX_PATH] = { 0 };
+    if (GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH) > 0) {
+        wchar_t path[MAX_PATH * 2];
+        lstrcpynW(path, localApp, MAX_PATH);
+#if defined(_WIN64)
+        lstrcatW(path, L"\\WinBridge\\runtimes\\vkd3d-proton\\x64\\d3d12.dll");
+#else
+        lstrcatW(path, L"\\WinBridge\\runtimes\\vkd3d-proton\\x86\\d3d12.dll");
+#endif
+        HMODULE h = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if (h) { s_Backend = h; return h; }
     }
     return NULL;
 }
 
 HRESULT WINAPI WbD3D12SerializeVersionedRootSignature(const void* pRootSignature, void** ppBlob, void** ppErrorBlob) {
-    (void)pRootSignature;
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_SerV)(const void*, void**, void**);
+        PFN_SerV fn = (PFN_SerV)GetProcAddress(backend, "D3D12SerializeVersionedRootSignature");
+        if (fn) return fn(pRootSignature, ppBlob, ppErrorBlob);
+    }
     if (ppBlob) *ppBlob = NULL;
     if (ppErrorBlob) *ppErrorBlob = NULL;
     return DXGI_ERROR_UNSUPPORTED;
 }
 
 HRESULT WINAPI WbD3D12EnableExperimentalFeatures(UINT NumFeatures, const IID* pIIDs, void* pConfigurationStructs, UINT* pConfigurationStructSizes) {
-    (void)NumFeatures; (void)pIIDs; (void)pConfigurationStructs; (void)pConfigurationStructSizes;
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_Exp)(UINT, const IID*, void*, UINT*);
+        PFN_Exp fn = (PFN_Exp)GetProcAddress(backend, "D3D12EnableExperimentalFeatures");
+        if (fn) return fn(NumFeatures, pIIDs, pConfigurationStructs, pConfigurationStructSizes);
+    }
     return DXGI_ERROR_UNSUPPORTED;
 }
 
@@ -350,7 +373,7 @@ HRESULT WINAPI WbD3D12CreateDevice(IUnknown* pAdapter, UINT MinimumFeatureLevel,
         typedef HRESULT (WINAPI *PFN_D3D12CreateDevice)(IUnknown*, UINT, REFIID, void**);
         PFN_D3D12CreateDevice fn = (PFN_D3D12CreateDevice)GetProcAddress(backend, "D3D12CreateDevice");
         if (fn) {
-            WbLogEvent(WB_LOG_INFO, "wb_dx", "D3D12CreateDevice delegated to external WDDM2/vkd3d/D3D12On7 backend");
+            WbLogEvent(WB_LOG_INFO, "wb_dx", "D3D12CreateDevice delegated to vkd3d-proton / WDDM2 / D3D12On7 backend");
             return fn(pAdapter, MinimumFeatureLevel, riid, ppDevice);
         }
     }
@@ -359,21 +382,64 @@ HRESULT WINAPI WbD3D12CreateDevice(IUnknown* pAdapter, UINT MinimumFeatureLevel,
     return DXGI_ERROR_UNSUPPORTED;
 }
 
+HRESULT WINAPI WbD3D12GetInterface(REFCLSID rclsid, REFIID riid, void** ppvDebug) {
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_GetIf)(REFCLSID, REFIID, void**);
+        PFN_GetIf fn = (PFN_GetIf)GetProcAddress(backend, "D3D12GetInterface");
+        if (fn) return fn(rclsid, riid, ppvDebug);
+    }
+    if (ppvDebug) *ppvDebug = NULL;
+    return E_NOINTERFACE;
+}
+
 HRESULT WINAPI WbD3D12GetDebugInterface(REFIID riid, void** ppvDebug) {
-    (void)riid;
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_GetDbg)(REFIID, void**);
+        PFN_GetDbg fn = (PFN_GetDbg)GetProcAddress(backend, "D3D12GetDebugInterface");
+        if (fn) return fn(riid, ppvDebug);
+    }
     if (ppvDebug) *ppvDebug = NULL;
     return DXGI_ERROR_UNSUPPORTED;
 }
 
 HRESULT WINAPI WbD3D12SerializeRootSignature(const void* pRootSignature, UINT Version, void** ppBlob, void** ppErrorBlob) {
-    (void)pRootSignature; (void)Version;
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_Ser)(const void*, UINT, void**, void**);
+        PFN_Ser fn = (PFN_Ser)GetProcAddress(backend, "D3D12SerializeRootSignature");
+        if (fn) return fn(pRootSignature, Version, ppBlob, ppErrorBlob);
+    }
     if (ppBlob) *ppBlob = NULL;
     if (ppErrorBlob) *ppErrorBlob = NULL;
     return DXGI_ERROR_UNSUPPORTED;
 }
 
+HRESULT WINAPI WbD3D12CreateRootSignatureDeserializer(LPCVOID pSrcData, SIZE_T SrcDataSizeInBytes, REFIID pRootSignatureDeserializerInterface, void** ppRootSignatureDeserializer) {
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_Deser)(LPCVOID, SIZE_T, REFIID, void**);
+        PFN_Deser fn = (PFN_Deser)GetProcAddress(backend, "D3D12CreateRootSignatureDeserializer");
+        if (fn) return fn(pSrcData, SrcDataSizeInBytes, pRootSignatureDeserializerInterface, ppRootSignatureDeserializer);
+    }
+    if (ppRootSignatureDeserializer) *ppRootSignatureDeserializer = NULL;
+    return DXGI_ERROR_UNSUPPORTED;
+}
+
+HRESULT WINAPI WbD3D12CreateVersionedRootSignatureDeserializer(LPCVOID pSrcData, SIZE_T SrcDataSizeInBytes, REFIID pRootSignatureDeserializerInterface, void** ppRootSignatureDeserializer) {
+    HMODULE backend = WbTryLoadD3D12Backend();
+    if (backend) {
+        typedef HRESULT (WINAPI *PFN_DeserV)(LPCVOID, SIZE_T, REFIID, void**);
+        PFN_DeserV fn = (PFN_DeserV)GetProcAddress(backend, "D3D12CreateVersionedRootSignatureDeserializer");
+        if (fn) return fn(pSrcData, SrcDataSizeInBytes, pRootSignatureDeserializerInterface, ppRootSignatureDeserializer);
+    }
+    if (ppRootSignatureDeserializer) *ppRootSignatureDeserializer = NULL;
+    return DXGI_ERROR_UNSUPPORTED;
+}
+
 /* ============================================================================
- * 5. Media Foundation & XAudio 2.8/2.9 Bridge
+ * 5. Media Foundation & XAudio 2.9 -> 2.8 (Win8.1) -> 2.7 (Win7) Bridge
  * ============================================================================ */
 HRESULT WINAPI WbMFCreateDXGIDeviceManager(UINT* resetToken, IUnknown** ppDeviceManager) {
     if (!resetToken || !ppDeviceManager) return E_POINTER;
@@ -381,14 +447,60 @@ HRESULT WINAPI WbMFCreateDXGIDeviceManager(UINT* resetToken, IUnknown** ppDevice
     return WbDCompositionCreateDevice(NULL, NULL, (void**)ppDeviceManager);
 }
 
+static HMODULE WbLoadNativeXAudio2(void) {
+    /* Prefer Win8.1 inbox XAudio2_8.dll (100% ABI-compatible with Win10 XAudio2_9.dll!),
+     * then fall back to DirectX SDK XAudio2_7.dll on Windows 7 SP1. */
+    HMODULE hXa = LoadLibraryW(L"XAudio2_8.dll");
+    if (!hXa) hXa = LoadLibraryW(L"XAudio2_7.dll");
+    return hXa;
+}
+
 HRESULT WINAPI WbXAudio2Create(IUnknown** ppXAudio2, UINT32 Flags, UINT32 XAudio2Processor) {
-    HMODULE hXa = LoadLibraryW(L"XAudio2_7.dll");
+    HMODULE hXa = WbLoadNativeXAudio2();
     if (hXa) {
         typedef HRESULT (WINAPI *PFN_XA2)(IUnknown**, UINT32, UINT32);
         PFN_XA2 fn = (PFN_XA2)GetProcAddress(hXa, "XAudio2Create");
         if (fn) return fn(ppXAudio2, Flags, XAudio2Processor);
     }
     if (ppXAudio2) *ppXAudio2 = NULL;
+    return REGDB_E_CLASSNOTREG;
+}
+
+HRESULT WINAPI WbXAudio2CreateWithVersionInfo(IUnknown** ppXAudio2, UINT32 Flags, UINT32 XAudio2Processor, DWORD ntddiVersion) {
+    (void)ntddiVersion;
+    return WbXAudio2Create(ppXAudio2, Flags, XAudio2Processor);
+}
+
+HRESULT WINAPI WbCreateAudioVolumeMeter(IUnknown** ppApo) {
+    HMODULE hXa = WbLoadNativeXAudio2();
+    if (hXa) {
+        typedef HRESULT (WINAPI *PFN_Apo)(IUnknown**);
+        PFN_Apo fn = (PFN_Apo)GetProcAddress(hXa, "CreateAudioVolumeMeter");
+        if (fn) return fn(ppApo);
+    }
+    if (ppApo) *ppApo = NULL;
+    return REGDB_E_CLASSNOTREG;
+}
+
+HRESULT WINAPI WbCreateAudioReverb(IUnknown** ppApo) {
+    HMODULE hXa = WbLoadNativeXAudio2();
+    if (hXa) {
+        typedef HRESULT (WINAPI *PFN_Apo)(IUnknown**);
+        PFN_Apo fn = (PFN_Apo)GetProcAddress(hXa, "CreateAudioReverb");
+        if (fn) return fn(ppApo);
+    }
+    if (ppApo) *ppApo = NULL;
+    return REGDB_E_CLASSNOTREG;
+}
+
+HRESULT WINAPI WbCreateFX(REFCLSID clsid, IUnknown** pEffect, const void* pInitDat, UINT32 InitDataByteSize) {
+    HMODULE hXa = WbLoadNativeXAudio2();
+    if (hXa) {
+        typedef HRESULT (WINAPI *PFN_Fx)(REFCLSID, IUnknown**, const void*, UINT32);
+        PFN_Fx fn = (PFN_Fx)GetProcAddress(hXa, "CreateFX");
+        if (fn) return fn(clsid, pEffect, pInitDat, InitDataByteSize);
+    }
+    if (pEffect) *pEffect = NULL;
     return REGDB_E_CLASSNOTREG;
 }
 

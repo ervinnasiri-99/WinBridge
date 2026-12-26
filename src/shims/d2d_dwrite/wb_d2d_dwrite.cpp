@@ -12,6 +12,7 @@
 #include <dwrite_3.h>
 #include <atomic>
 #include <cstring>
+#include "wb_d2d_device_proxy.hpp"
 
 /* ============================================================================
  * 1. Direct2D 1.3 Export: D2D1GetGradientMeshInteriorPointsFromCoonsPatch
@@ -98,13 +99,39 @@ public:
     HRESULT STDMETHODCALLTYPE CreatePathGeometry(ID2D1PathGeometry** out) override { return f0_->CreatePathGeometry(out); }
     HRESULT STDMETHODCALLTYPE CreateStrokeStyle(const D2D1_STROKE_STYLE_PROPERTIES* p, const FLOAT* d, UINT32 c, ID2D1StrokeStyle** out) override { return f0_->CreateStrokeStyle(p, d, c, out); }
     HRESULT STDMETHODCALLTYPE CreateDrawingStateBlock(const D2D1_DRAWING_STATE_DESCRIPTION* d, IDWriteRenderingParams* rp, ID2D1DrawingStateBlock** out) override { return f0_->CreateDrawingStateBlock(d, rp, out); }
-    HRESULT STDMETHODCALLTYPE CreateWicBitmapRenderTarget(IWICBitmap* t, const D2D1_RENDER_TARGET_PROPERTIES* p, ID2D1RenderTarget** out) override { return f0_->CreateWicBitmapRenderTarget(t, p, out); }
+    HRESULT STDMETHODCALLTYPE CreateWicBitmapRenderTarget(IWICBitmap* t, const D2D1_RENDER_TARGET_PROPERTIES* p, ID2D1RenderTarget** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1RenderTarget* raw = nullptr;
+        HRESULT hr = f0_->CreateWicBitmapRenderTarget(t, p, &raw);
+        if (SUCCEEDED(hr) && raw) {
+            auto* proxy = new WbD2D1DeviceContextProxy(raw, this, nullptr);
+            raw->Release();
+            *out = proxy;
+        }
+        return hr;
+    }
     HRESULT STDMETHODCALLTYPE CreateHwndRenderTarget(const D2D1_RENDER_TARGET_PROPERTIES* p, const D2D1_HWND_RENDER_TARGET_PROPERTIES* hp, ID2D1HwndRenderTarget** out) override { return f0_->CreateHwndRenderTarget(p, hp, out); }
-    HRESULT STDMETHODCALLTYPE CreateDxgiSurfaceRenderTarget(IDXGISurface* s, const D2D1_RENDER_TARGET_PROPERTIES* p, ID2D1RenderTarget** out) override { return f0_->CreateDxgiSurfaceRenderTarget(s, p, out); }
+    HRESULT STDMETHODCALLTYPE CreateDxgiSurfaceRenderTarget(IDXGISurface* s, const D2D1_RENDER_TARGET_PROPERTIES* p, ID2D1RenderTarget** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1RenderTarget* raw = nullptr;
+        HRESULT hr = f0_->CreateDxgiSurfaceRenderTarget(s, p, &raw);
+        if (SUCCEEDED(hr) && raw) {
+            auto* proxy = new WbD2D1DeviceContextProxy(raw, this, nullptr);
+            raw->Release();
+            *out = proxy;
+        }
+        return hr;
+    }
     HRESULT STDMETHODCALLTYPE CreateDCRenderTarget(const D2D1_RENDER_TARGET_PROPERTIES* p, ID2D1DCRenderTarget** out) override { return f0_->CreateDCRenderTarget(p, out); }
 
     /* ID2D1Factory1 */
-    HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device** out) override { return f1_ ? f1_->CreateDevice(d, out) : E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device* raw = nullptr;
+        HRESULT hr = f1_ ? f1_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
+    }
     HRESULT STDMETHODCALLTYPE CreateStrokeStyle(const D2D1_STROKE_STYLE_PROPERTIES1* p, const FLOAT* d, UINT32 c, ID2D1StrokeStyle1** out) override { return f1_ ? f1_->CreateStrokeStyle(p, d, c, out) : E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE CreatePathGeometry(ID2D1PathGeometry1** out) override { return f1_ ? f1_->CreatePathGeometry(out) : E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE CreateDrawingStateBlock(const D2D1_DRAWING_STATE_DESCRIPTION1* d, IDWriteRenderingParams* rp, ID2D1DrawingStateBlock1** out) override { return f1_ ? f1_->CreateDrawingStateBlock(d, rp, out) : E_NOTIMPL; }
@@ -116,29 +143,47 @@ public:
     HRESULT STDMETHODCALLTYPE GetEffectProperties(REFCLSID id, ID2D1Properties** out) const override { return f1_ ? f1_->GetEffectProperties(id, out) : E_NOTIMPL; }
 
     /* ID2D1Factory2..7 */
-    HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device1** out) override { return f2_ ? f2_->CreateDevice(d, out) : E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device1** out) override {
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
+    }
     HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device2** out) override {
         if (!out) return E_POINTER; *out = nullptr;
-        ID2D1Device1* d1 = nullptr;
-        HRESULT hr = f2_ ? f2_->CreateDevice(d, &d1) : E_NOTIMPL;
-        if (SUCCEEDED(hr) && d1) { *out = reinterpret_cast<ID2D1Device2*>(d1); }
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
         return hr;
     }
     HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device3** out) override {
-        ID2D1Device2* d2 = nullptr; HRESULT hr = CreateDevice(d, &d2);
-        if (SUCCEEDED(hr)) *out = reinterpret_cast<ID2D1Device3*>(d2); return hr;
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device4** out) override {
-        ID2D1Device2* d2 = nullptr; HRESULT hr = CreateDevice(d, &d2);
-        if (SUCCEEDED(hr)) *out = reinterpret_cast<ID2D1Device4*>(d2); return hr;
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device5** out) override {
-        ID2D1Device2* d2 = nullptr; HRESULT hr = CreateDevice(d, &d2);
-        if (SUCCEEDED(hr)) *out = reinterpret_cast<ID2D1Device5*>(d2); return hr;
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
     }
     HRESULT STDMETHODCALLTYPE CreateDevice(IDXGIDevice* d, ID2D1Device6** out) override {
-        ID2D1Device2* d2 = nullptr; HRESULT hr = CreateDevice(d, &d2);
-        if (SUCCEEDED(hr)) *out = reinterpret_cast<ID2D1Device6*>(d2); return hr;
+        if (!out) return E_POINTER; *out = nullptr;
+        ID2D1Device1* raw = nullptr;
+        HRESULT hr = f2_ ? f2_->CreateDevice(d, &raw) : E_NOTIMPL;
+        if (SUCCEEDED(hr) && raw) { auto* p = new WbD2D1DeviceProxy(raw, d, this); raw->Release(); *out = p; }
+        return hr;
     }
 };
 

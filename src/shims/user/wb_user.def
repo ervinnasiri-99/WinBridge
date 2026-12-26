@@ -12,6 +12,8 @@ EXPORTS
     SystemParametersInfoForDpi          = WbSystemParametersInfoForDpi
     EnableNonClientDpiScaling           = WbEnableNonClientDpiScaling
     SetProcessDpiAwareness              = WbSetProcessDpiAwareness
+    GetProcessDpiAwareness              = WbGetProcessDpiAwareness
+    GetScaleFactorForDevice             = WbGetScaleFactorForDevice
     GetDpiForMonitor                    = WbGetDpiForMonitor
     SetThreadDpiAwarenessContext        = WbSetThreadDpiAwarenessContext
     GetDpiFromDpiAwarenessContext       = WbGetDpiFromDpiAwarenessContext

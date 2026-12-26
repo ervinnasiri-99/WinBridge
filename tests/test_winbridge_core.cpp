@@ -6,6 +6,7 @@
 #include <winsock2.h>
 #include <windows.h>
 #include <bcrypt.h>
+#include <dxgi1_6.h>
 #include <dxgi.h>
 #include <d2d1_3.h>
 #include <dwrite_3.h>
@@ -721,6 +722,57 @@ static void Test20_BCryptHashKatNetPowerAnd25Forwarders() {
     WB_PASS("Test 20: BCryptHash SHA-256 KAT + Net/Power/AMSI + 25/25 Win10 Forwarders Present");
 }
 
+static void Test21_Dxgi16ProxyD3D12AgilityGamingShimsAnd31Forwarders() {
+    HMODULE hDx = LoadLibraryW(L"wb_dx.dll");
+    WB_ASSERT(hDx != nullptr, "Load wb_dx.dll");
+
+    auto pCreateDxgi2 = GetShimProc<HRESULT(WINAPI*)(UINT, REFIID, void**)>(hDx, "CreateDXGIFactory2");
+    auto pD3D12GetIf  = GetShimProc<HRESULT(WINAPI*)(REFCLSID, REFIID, void**)>(hDx, "D3D12GetInterface");
+    auto pXa2Ver      = GetShimProc<HRESULT(WINAPI*)(IUnknown**, UINT32, UINT32, DWORD)>(hDx, "XAudio2CreateWithVersionInfo");
+    auto pXInput      = GetShimProc<DWORD(WINAPI*)(DWORD, void*)>(hDx, "XInputGetState");
+    auto pGameInput   = GetShimProc<HRESULT(WINAPI*)(void**)>(hDx, "GameInputCreate");
+    auto pDStorage    = GetShimProc<HRESULT(WINAPI*)(REFIID, void**)>(hDx, "DStorageGetFactory");
+    WB_ASSERT(pCreateDxgi2 && pD3D12GetIf && pXa2Ver && pXInput && pGameInput && pDStorage,
+              "Resolve DXGI 1.6, D3D12 Agility, XAudio2_9, XInput1_4, GameInput & DirectStorage exports");
+
+    /* Live IDXGIFactory6 verification (EnumAdapterByGpuPreference + CheckFeatureSupport + IDXGIAdapter4) */
+    IDXGIFactory6* fac6 = nullptr;
+    HRESULT hr = pCreateDxgi2(0, __uuidof(IDXGIFactory6), reinterpret_cast<void**>(&fac6));
+    WB_ASSERT(SUCCEEDED(hr) && fac6 != nullptr, "CreateDXGIFactory2 returns valid IDXGIFactory6");
+    if (fac6) {
+        BOOL tearing = TRUE;
+        WB_ASSERT(SUCCEEDED(fac6->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, &tearing, sizeof(tearing))),
+                  "IDXGIFactory5::CheckFeatureSupport(ALLOW_TEARING)");
+        IDXGIAdapter4* ad4 = nullptr;
+        hr = fac6->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, __uuidof(IDXGIAdapter4), reinterpret_cast<void**>(&ad4));
+        WB_ASSERT(SUCCEEDED(hr) && ad4 != nullptr, "IDXGIFactory6::EnumAdapterByGpuPreference returns IDXGIAdapter4");
+        if (ad4) {
+            DXGI_QUERY_VIDEO_MEMORY_INFO vmi = {};
+            WB_ASSERT(SUCCEEDED(ad4->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vmi)), "IDXGIAdapter3::QueryVideoMemoryInfo");
+            ad4->Release();
+        }
+        fac6->Release();
+    }
+
+    void* dummyOut = nullptr;
+    WB_ASSERT(pGameInput(&dummyOut) == E_NOINTERFACE, "GameInputCreate clean fallback");
+    WB_ASSERT(pDStorage(__uuidof(IUnknown), &dummyOut) == E_NOINTERFACE, "DStorageGetFactory clean fallback");
+    FreeLibrary(hDx);
+
+    /* Verify the 6 new Proton/DXVK/ConPTY forwarders bring win10_shims/ to 31/31 */
+    const wchar_t* v21Fwds[6] = {
+        L"conpty.dll", L"xaudio2_9redist.dll", L"xinput1_4.dll",
+        L"XInputUap.dll", L"GameInput.dll", L"dstorage.dll"
+    };
+    int present = 0;
+    for (int i = 0; i < 6; ++i) {
+        std::wstring p = std::wstring(L"win10_shims\\") + v21Fwds[i];
+        if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) ++present;
+    }
+    WB_ASSERT(present == 6, "All 6 new v2.1 Gaming/ConPTY forwarders present (31/31 total)");
+    WB_PASS("Test 21: DXGI 1.6 COM Proxy + D3D12 Agility + XAudio2_9/XInput1_4/GameInput/DStorage + 31/31 DLLs");
+}
+
 int main() {
     std::cout << "=========================================================\n";
 #if defined(_WIN64)
@@ -750,6 +802,7 @@ int main() {
     Test18_AfUnixNamedPipeSocketRoundtrip();
     Test19_DxV2MediaFoundationAndComWinRtV2();
     Test20_BCryptHashKatNetPowerAnd25Forwarders();
+    Test21_Dxgi16ProxyD3D12AgilityGamingShimsAnd31Forwarders();
 
     std::cout << "---------------------------------------------------------\n";
     std::cout << "Result: " << g_TestsPassed << " passed, " << g_TestsFailed << " failed.\n";

@@ -196,7 +196,13 @@ static const wchar_t* const kForwarders[25] = {
     L"api-ms-win-core-kernel32-legacy-ansi-l1-1-0.dll",
     L"api-ms-win-security-systemfunctions-l1-1-0.dll",
     L"api-ms-win-ntuser-sysparams-l1-1-0.dll",
-    L"api-ms-win-core-file-l1-2-2.dll"
+    L"api-ms-win-core-file-l1-2-2.dll",
+    L"conpty.dll",
+    L"xaudio2_9redist.dll",
+    L"xinput1_4.dll",
+    L"XInputUap.dll",
+    L"GameInput.dll",
+    L"dstorage.dll"
 };
 
 /* ============================================================================
@@ -1337,12 +1343,22 @@ static float PaintSystemPage(Graphics& g, float colX, float colW, float y,
                          + T(L"modern 2026 kök CA aktif", L"modern 2026 root CAs present")
                          + L" (" + std::to_wstring(g_S.certAudit.total_root_certs) + L" total)";
 
-    RectF c1(colX, y, colW, 224.0f);
+    wchar_t localApp[MAX_PATH] = {};
+    GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH);
+    std::wstring rtArch = (sizeof(void*) == 8) ? L"x64" : L"x86";
+    bool hasDxvk  = (GetFileAttributesW((std::wstring(localApp) + L"\\WinBridge\\runtimes\\dxvk\\" + rtArch + L"\\d3d11.dll").c_str()) != INVALID_FILE_ATTRIBUTES);
+    bool hasVkd3d = (GetFileAttributesW((std::wstring(localApp) + L"\\WinBridge\\runtimes\\vkd3d-proton\\" + rtArch + L"\\d3d12.dll").c_str()) != INVALID_FILE_ATTRIBUTES);
+    std::wstring gpuStr = std::wstring(L"DXGI 1.7 / D2D 1.3 Proxy • DXVK: ")
+                        + (hasDxvk ? T(L"Hazır", L"Ready") : T(L"Kurulabilir", L"Available"))
+                        + L" • vkd3d-proton: "
+                        + (hasVkd3d ? T(L"Hazır", L"Ready") : T(L"Kurulabilir", L"Available"));
+
+    RectF c1(colX, y, colW, 280.0f);
     DrawCardBox(g, c1);
     Pen divPen(DS::RowDivider, 1.0f);
 
     struct SysRow { const wchar_t* k; std::wstring v; const wchar_t* pill; Color pbg; Color pfg; };
-    SysRow rows[4] = {
+    SysRow rows[5] = {
         { T(L"Ana İşletim Sistemi", L"Host Operating System"), hostStr,
           (sizeof(void*) == 8) ? L"x64" : L"x86", DS::PillSkyBg, DS::BrandSky },
         { T(L"Kernel Sürücüsü (winbridge.sys)", L"Kernel Driver (winbridge.sys)"),
@@ -1351,23 +1367,27 @@ static float PaintSystemPage(Graphics& g, float colX, float colW, float y,
           g_S.drvLoaded ? T(L"Aktif", L"Active") : L"User-Mode",
           g_S.drvLoaded ? DS::PillEmeraldBg : DS::PillTealBg,
           g_S.drvLoaded ? DS::BrandEmerald  : DS::BrandTeal },
+        { T(L"Proton / DXVK GPU Katmanı", L"Proton / DXVK GPU Stack"), gpuStr,
+          (hasDxvk || hasVkd3d) ? L"Vulkan" : L"DXGI 1.6",
+          (hasDxvk || hasVkd3d) ? DS::PillEmeraldBg : DS::PillSkyBg,
+          (hasDxvk || hasVkd3d) ? DS::BrandEmerald  : DS::BrandSky },
         { T(L"2026 Kök Sertifikaları (TLS 1.3)", L"2026 Root Certificates (TLS 1.3)"), certStr,
           caPresent == 4 ? T(L"Güncel", L"Up to date") : T(L"Eşitle", L"Sync"),
           caPresent == 4 ? DS::PillEmeraldBg : DS::PillWarnBg,
           caPresent == 4 ? DS::BrandEmerald  : DS::Warning },
         { T(L"Kurulu Forwarder & Sürüm", L"Installed Forwarders & Version"),
-          std::to_wstring(CountInstalledForwarders()) + L"/25 Win10 DLL + 891 ApiSet • MIT License (Ervin)",
+          std::to_wstring(CountInstalledForwarders()) + L"/31 Win10 DLL + 891 ApiSet • MIT License (Ervin)",
           L"v" WINBRIDGE_VERSION_STR_W, DS::PillTealBg, DS::BrandTeal }
     };
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         float ry = y + i * 56.0f;
         if (i > 0) g.DrawLine(&divPen, colX + 16.0f, ry, colX + colW - 16.0f, ry);
         DrawTextStr(g, rows[i].k, RectF(colX + 18.0f, ry + 9.0f, colW - 140.0f, 20.0f), fRow, DS::TextPrimary);
         DrawTextStr(g, rows[i].v, RectF(colX + 18.0f, ry + 30.0f, colW - 140.0f, 18.0f), fSub, DS::TextSecondary);
         DrawPillTag(g, rows[i].pill, colX + colW - 108.0f, ry + 16.0f, 24.0f, fTiny, rows[i].pbg, rows[i].pfg);
     }
-    y += 244.0f;
+    y += 300.0f;
 
     /* Quick Actions Row */
     float bw = (colW - 20.0f) / 3.0f;

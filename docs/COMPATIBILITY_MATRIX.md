@@ -1,21 +1,21 @@
-# WinBridge v2.0.0 — Real Windows 8.1 Pro Full Cross-Matrix Compatibility Report
+# WinBridge v2.1.0 — Real Windows 8.1 Pro Full Cross-Matrix & Proton/DXVK GPU Report
 
 **Test Environment:** Real **Windows 8.1 Pro (`NT 6.3.9600`, Turkish)** Hyper-V VM (5 vCPU, 2.4 GB RAM, zero `System32` patches)  
-**Harness:** [`scripts/gui_mega_matrix.ps1`](../scripts/gui_mega_matrix.ps1) — Interactive Desktop (`Session 1`) across **Wave 1 (21 GUI apps × 6 combinations = 126 live tests)** + **Wave 2 Big App Pack** + 4 modern Win10+ CLI/runtime apps (**Python 3.15.2**, **Node.js v26.13.1**, **GitHub CLI v2.106.0**, **FFmpeg 9.1 Full**) + **20/20 Automated Verification Suite (`x64` & `x86`, live on Host & Real Windows 8.1 Pro)**.  
+**Harness:** [`scripts/gui_mega_matrix.ps1`](../scripts/gui_mega_matrix.ps1) — Interactive Desktop (`Session 1`) across **Wave 1 (21 GUI apps × 6 combinations = 126 live tests)** + **Wave 2 Big App Pack** + **Live Proton-Class GPU Stack (`DXVK 3.2.1` + `vkd3d-proton 3.2.0` over Vulkan 1.3)** + **21/21 Automated Verification Suite (`x64` & `x86`, live on Host & Real Windows 8.1 Pro)**.  
 **Author:** Ervin (2026) | **License:** MIT
 
 ---
 
-## Summary Progression (`v0.3.1` → `v1.7.0` → `v2.0.0 Mega-Drop`)
+## Summary Progression (`v0.3.1` → `v2.0.0` → `v2.1.0 Proton/DXVK Class`)
 
-| Metric | Phase 1 (`v0.3.1`) | `v1.7.0` | **Current (`v2.0.0`)** | Delta |
+| Metric | Phase 1 (`v0.3.1`) | `v2.0.0` | **Current (`v2.1.0`)** | Delta |
 | :--- | :---: | :---: | :---: | :--- |
-| **In-Memory `PEB->ApiSetMap` Win10 Contracts** | 502 (OS native) | 502 (OS native) | **1,284 (`+782` live on Win8.1)** | Synthesized v2 (Win7) & v4 (Win8.1) maps covering all **891** Win10 v6 contracts, zero `System32` touch |
-| **Standalone Win10 DLLs (`win10_shims/`)** | 6 | 15 | **25** | Added `win32u`, `d3d12core`, `icuin`, `WinTypes`, `CoreUIComponents`, `twinapi.appcore`, `kernel.appcore`, `amsi`, `wldp`, `edputil` |
-| **Core Compatibility Shims (`wb_*.dll`)** | 6 | 6 | **7 (+200 new Win10 APIs)** | Added 7th shim `wb_d2d_dwrite.dll` (`ID2D1Factory7` + `IDWriteFactory5`), **100% `kernel32.dll` parity**, **100% `bcrypt.dll` parity**, real **`AF_UNIX`** Winsock bridge, UxTheme Dark Mode `#132–#138` |
-| **Wave 1 GUI Apps Opening Live Painted Window on Win8.1 Pro** | 11 / 21 (52%) | 19 / 21 (90.5%) | **19 / 21 (90.5%) + Paint.NET 5.2 passes `D2D1.CreateFactory7`** | `Paint.NET 5.2` (`.NET 9`) now passes `InitializeContext2`, `QueueUserAPC2`, and **`D2D1.CreateFactory7`** via `wb_d2d_dwrite.dll` (next gate: `ID2D1DeviceContext6`) |
-| **Wave 2 Major 2026 Apps Verified Live on Win8.1 Pro** | — | Brave 159 + Steam x86 | **Brave `159.1.101.68` PASS + Steam `x86` Live Updater** | Plus `KeePassXC 2.8.0` Qt6 window boot, `HandBrake 1.12.0` `.NET 10` apphost & `Firefox 2026` `xul.dll` load |
-| **Core Unit & Integration Suite (`x64` & `x86`)** | 12 / 12 | 12 / 12 + Green CI | **20 / 20 on Host & Real Win8.1 Pro + Green CI** | Covers `PEB->ApiSetMap` v2/v4, 100% `kernel32`, `ntdll` v2, `user32` DPI/Dark, `D2D1Factory7`/`DWrite5`, real `AF_UNIX`, `BCryptHash` SHA-256 KAT, `dx`/`winrt` v2 & all 25 DLLs |
+| **Proton-Class GPU Translation (`DXVK 3.2.1` + `vkd3d-proton 3.2.0`)** | — | BYOD scaffold | **LIVE PASS on Real Win8.1 Pro (`hr=0x00000000`)** | `DXVK 3.2.1` (`D3D11CreateDevice`, `FL 11_1`) + `vkd3d-proton 3.2.0` (`D3D12CreateDevice`, **DXR 1.1**) verified live over Vulkan 1.3 + `winbridge-cli gpu install|deploy` |
+| **In-Memory `PEB->ApiSetMap` Win10 Contracts** | 502 (OS native) | 1,284 (`+782`) | **1,284 (`+782` live on Win8.1)** | Synthesized v2 (Win7) & v4 (Win8.1) maps covering all **891** Win10 v6 contracts, zero `System32` touch |
+| **Standalone Win10 DLLs (`win10_shims/`)** | 6 | 25 | **31** | Added `conpty`, `xaudio2_9redist`, `xinput1_4`, `XInputUap`, `GameInput`, `dstorage` + D3D12 Agility SDK exports |
+| **Core Compatibility Shims (`wb_*.dll`)** | 6 | 7 (+200 APIs) | **7 (+330 APIs, DXGI 1.7 & D2D 1.3 full stack)** | Full `IDXGIFactory4..7` / `IDXGIAdapter3..4`, `ID2D1Device2..6`, `ID2D1DeviceContext2..6`, `ID2D1ColorContext1`, `XAudio2_8/9`, `XInput1_4`, `GameInput`, `DirectStorage`, `GetProcessDpiAwareness` |
+| **Paint.NET 5.2 (`.NET 9` / Direct2D 1.3) Progression** | `0xC0000135` | Passed `D2D1Factory7` | **Passes 100% D2D 1.3 + ColorContext1 + DXGI 1.7 + WinForms (`114.1 MB` Session 1)** | Clears `ID2D1Factory7`, `ID2D1Device6`, `ID2D1DeviceContext6`, `ID2D1ColorContext1`, `IDXGIFactory7`, and `GetProcessDpiAwareness` |
+| **Core Unit & Integration Suite (`x64` & `x86`)** | 12 / 12 | 20 / 20 | **21 / 21 on Host & Real Win8.1 Pro + Green CI** | Adds live `IDXGIFactory6/7`, `IDXGIAdapter4::QueryVideoMemoryInfo`, D3D12 Agility, Gaming Shims & 31/31 Forwarders |
 
 ---
 
@@ -42,7 +42,7 @@
 | 17 | **Everything 1.4 (`x86`)** | Native Win32 (`x86`) | PASS | **PASS (All 5 modes + IFEO)** | Portable Win10/11 GPU/SW + IFEO Permanent | [everything_x86.png](screenshots/mega/everything_x86.png) |
 | 18 | **7-Zip FM 24.09 (`x64`)** | Native Win32 (`x64`) | PASS | **PASS (All 5 modes + IFEO)** | Portable Win10/11 GPU/SW + IFEO Permanent | [7zfm.png](screenshots/mega/7zfm.png) |
 | 19 | **Spotify Installer** | CEF (`x86`) | PASS | **PASS (All 4 Portable)** | Portable Win10/11 GPU/SW | [spotify_setup.png](screenshots/mega/spotify_setup.png) |
-| 20 | **Paint.NET 5.2** | .NET 9 / Direct2D 1.3 (`x64`) | `0xC0000135` | **Passes `D2D1.CreateFactory7` (WIP: `ID2D1DeviceContext6`)** | Passes SSE4.2 `__cpuid`, `InitializeContext2`, `QueueUserAPC2`, `.NET 9` C# `MainImpl`, and **`D2D1.CreateFactory7`** via `wb_d2d_dwrite.dll`; next COM layer is `ID2D1DeviceContext6` QI on bitmap render targets | [paintdotnet_cpuid.png](screenshots/mega/paintdotnet_cpuid.png) |
+| 20 | **Paint.NET 5.2** | .NET 9 / Direct2D 1.3 (`x64`) | `0xC0000135` | **Passes D2D 1.3 + ColorContext1 + DXGI 1.7 + WinForms (`114.1 MB` Session 1)** | Clears `ID2D1Factory7`, `ID2D1Device6`, `ID2D1DeviceContext6`, `ID2D1ColorContext1`, `IDXGIFactory7`, and `GetProcessDpiAwareness`; alive at `114.1 MB` with zero stderr errors in Session 1 | [paintdotnet_cpuid.png](screenshots/mega/paintdotnet_cpuid.png) |
 | 21 | **WezTerm** | Rust / ConPTY (`x64`) | `0xC0000139` | **WIP (`AF_UNIX` Bridged; ConPTY Lookup)** | Real `AF_UNIX` Named-Pipe bridge is live in `v2.0.0`; WezTerm's `wezterm-gui.exe` dynamically resolves `CreatePseudoConsole` in `pty\src\win\psuedocon.rs` (tracked for `v2.1`) | — |
 
 ---

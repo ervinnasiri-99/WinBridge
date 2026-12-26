@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(WinBridge VERSION 2.0.0 LANGUAGES C CXX)
+project(WinBridge VERSION 2.1.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 20)
@@ -110,6 +110,7 @@ target_link_libraries(wb_crypto_net PRIVATE bcrypt.lib crypt32.lib winhttp.lib w
 wb_add_shim(wb_dx src/shims/dx/wb_dx.def
     src/shims/dx/wb_dx.c
     src/shims/dx/wb_dx_v2.c
+    src/shims/dx/wb_dxgi_proxy.cpp
 )
 target_link_libraries(wb_dx PRIVATE dxgi.lib d3d11.lib ole32.lib uuid.lib wb_loader)
 
@@ -162,8 +163,11 @@ wb_add_forwarder(wb_fwd_dxcore    dxcore    wb_dx
 wb_add_forwarder(wb_fwd_d3d12     d3d12     wb_dx
     "D3D12CreateDevice,@101"
     "D3D12GetDebugInterface,@102"
+    D3D12GetInterface
     D3D12SerializeRootSignature
     D3D12SerializeVersionedRootSignature
+    D3D12CreateRootSignatureDeserializer
+    D3D12CreateVersionedRootSignatureDeserializer
     D3D12EnableExperimentalFeatures
 )
 wb_add_forwarder(wb_fwd_coremsg   CoreMessaging wb_com_winrt
@@ -208,6 +212,10 @@ wb_add_forwarder(wb_fwd_icuuc     icuuc     wb_kernel
 )
 wb_add_forwarder(wb_fwd_xaudio2_9 xaudio2_9 wb_dx
     XAudio2Create
+    XAudio2CreateWithVersionInfo
+    CreateAudioVolumeMeter
+    CreateAudioReverb
+    CreateFX
 )
 wb_add_forwarder(wb_fwd_version   api-ms-win-core-version-l1-1-1 version
     GetFileVersionInfoExW
@@ -305,9 +313,12 @@ wb_add_forwarder(wb_fwd_win32u    win32u    wb_user
 )
 wb_add_forwarder(wb_fwd_d3d12core d3d12core wb_dx
     D3D12CreateDevice
+    D3D12GetInterface
     D3D12GetDebugInterface
     D3D12SerializeRootSignature
     D3D12SerializeVersionedRootSignature
+    D3D12CreateRootSignatureDeserializer
+    D3D12CreateVersionedRootSignatureDeserializer
 )
 wb_add_forwarder(wb_fwd_icuin     icuin     wb_kernel
     u_getVersion
@@ -353,6 +364,46 @@ wb_add_forwarder(wb_fwd_wldp      wldp      wb_crypto_net
 wb_add_forwarder(wb_fwd_edputil   edputil   wb_crypto_net
     EdpGetContextForWindow
     EdpFreeContext
+)
+# Proton/DXVK-class Gaming & Terminal Win10 DLLs (v2.1 — 31 total in win10_shims/)
+wb_add_forwarder(wb_fwd_conpty    conpty    wb_kernel
+    CreatePseudoConsole
+    ResizePseudoConsole
+    ClosePseudoConsole
+)
+wb_add_forwarder(wb_fwd_xa29red   xaudio2_9redist wb_dx
+    XAudio2Create
+    XAudio2CreateWithVersionInfo
+    CreateAudioVolumeMeter
+    CreateAudioReverb
+    CreateFX
+)
+wb_add_forwarder(wb_fwd_xinput14  xinput1_4 wb_dx
+    XInputGetState
+    XInputSetState
+    XInputGetCapabilities
+    XInputEnable
+    XInputGetBatteryInformation
+    XInputGetKeystroke
+    XInputGetAudioDeviceIds
+)
+wb_add_forwarder(wb_fwd_xinputuap XInputUap wb_dx
+    XInputGetState
+    XInputSetState
+    XInputGetCapabilities
+    XInputEnable
+    XInputGetBatteryInformation
+    XInputGetKeystroke
+    XInputGetAudioDeviceIds
+)
+wb_add_forwarder(wb_fwd_gameinput GameInput wb_dx
+    GameInputCreate
+)
+wb_add_forwarder(wb_fwd_dstorage  dstorage  wb_dx
+    DStorageGetFactory
+    DStorageSetConfiguration
+    DStorageSetConfiguration1
+    DStorageCreateCompressionCodec
 )
 
 # =============================================================================

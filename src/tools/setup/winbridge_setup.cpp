@@ -327,7 +327,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
     };
 
     emit(18, L"[1/6] Verifying wb_loader.dll pure ntdll-only signature... OK", false);
-    emit(36, L"[2/6] Checking 6 modular shims (ntdll, kernel, user, winrt, crypto, dx)... OK", false);
+    emit(36, L"[2/6] Checking 7 modular shims (ntdll, kernel, user, d2d_dwrite, winrt, crypto, dx)... OK", false);
     emit(54, L"[3/6] Loading Curated AppDB (12 profiles: Chrome, Discord, Spotify, Steam, Photoshop)... OK", false);
 
     if (dryRun) {
@@ -362,7 +362,9 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             L"api-ms-win-core-version-l1-1-1.dll", L"api-ms-win-core-libraryloader-l1-2-1.dll",
             L"api-ms-win-core-heap-l2-1-0.dll", L"api-ms-win-core-kernel32-legacy-ansi-l1-1-0.dll",
             L"api-ms-win-security-systemfunctions-l1-1-0.dll", L"api-ms-win-ntuser-sysparams-l1-1-0.dll",
-            L"api-ms-win-core-file-l1-2-2.dll"
+            L"api-ms-win-core-file-l1-2-2.dll",
+            L"conpty.dll", L"xaudio2_9redist.dll", L"xinput1_4.dll",
+            L"XInputUap.dll", L"GameInput.dll", L"dstorage.dll"
         };
         int fwdCopied = 0;
         for (const wchar_t* f : fwdFiles) {
@@ -370,7 +372,7 @@ static std::wstring ExecuteRealInstallation(const std::wstring& msgJson, bool st
             std::wstring d = fwdDstDir + L"\\" + f;
             if (CopyFileW(s.c_str(), d.c_str(), FALSE)) fwdCopied++;
         }
-        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/14 core files + " + std::to_wstring(fwdCopied) + L"/25 Win10 forwarders (System32 untouched)... OK", false);
+        emit(72, L"[4/6] Deployed " + std::to_wstring(copied) + L"/14 core files + " + std::to_wstring(fwdCopied) + L"/31 Win10 forwarders (System32 untouched)... OK", false);
 
         RegisterHkcuShellExAndUninstall(targetDir, doShellEx);
         int certsSynced = 0, tlsOk = 0;

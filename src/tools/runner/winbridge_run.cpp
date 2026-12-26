@@ -33,7 +33,8 @@ static void PrintUsage() {
         << L"WinBridge Portable Runner v" << WINBRIDGE_VERSION_STR_W << L" (by Ervin)\n"
         << L"Usage:\n"
         << L"  winbridge-run.exe [--os=win10|win11|native] [--simulate=6.1|6.3]\n"
-        << L"                    [--strict-os=win7|win81] [--patch-subsystem] [--trace] <target.exe> [args...]\n";
+        << L"                    [--strict-os=win7|win81] [--gpu=native|dxvk|vkd3d|lavapipe]\n"
+        << L"                    [--patch-subsystem] [--trace] <target.exe> [args...]\n";
 }
 
 /* Helper: Convert PE RVA to file offset */
@@ -74,23 +75,23 @@ static std::string FindShortExistingExport(HMODULE hMod, size_t maxLen) {
     return "";
 }
 
-/* Check if any of the 6 WinBridge shims actually exports funcName (via DONT_RESOLVE_DLL_REFERENCES
+/* Check if any of the 7 WinBridge shims actually exports funcName (via DONT_RESOLVE_DLL_REFERENCES
  * so we NEVER rewrite a WinSxS/ComCtl32 v6 export that WinBridge does not shim!) */
 static bool WinBridgeShimsExportProc(const std::wstring& ownDir, const char* funcName) {
     static const wchar_t* const kShims[] = {
         L"wb_ntdll.dll", L"wb_kernel.dll", L"wb_user.dll",
-        L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll"
+        L"wb_com_winrt.dll", L"wb_crypto_net.dll", L"wb_dx.dll", L"wb_d2d_dwrite.dll"
     };
-    static HMODULE s_ShimMods[6] = {};
+    static HMODULE s_ShimMods[7] = {};
     static bool s_Loaded = false;
     if (!s_Loaded) {
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < 7; ++i) {
             std::wstring p = ownDir + L"\\" + kShims[i];
             s_ShimMods[i] = LoadLibraryExW(p.c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES);
         }
         s_Loaded = true;
     }
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         if (s_ShimMods[i] && GetProcAddress(s_ShimMods[i], funcName) != nullptr) {
             return true;
         }
@@ -270,6 +271,7 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring targetOs = L"win10";
     std::wstring simulateOs;
     std::wstring strictOs;
+    std::wstring gpuBackend; /* native | dxvk | vkd3d | lavapipe */
     bool patchSubsys = false;
     bool trace = false;
     bool ifeoChild = false;
@@ -282,6 +284,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (arg.rfind(L"--target-os=", 0) == 0) targetOs = arg.substr(12);
         else if (arg.rfind(L"--simulate=", 0) == 0)  simulateOs = arg.substr(11);
         else if (arg.rfind(L"--strict-os=", 0) == 0) strictOs = arg.substr(12);
+        else if (arg.rfind(L"--gpu=", 0) == 0)       gpuBackend = arg.substr(6);
         else if (arg == L"--patch-subsystem")        patchSubsys = true;
         else if (arg == L"--ifeo-child")             ifeoChild = true;
         else if (arg == L"--trace")                  trace = true;
@@ -327,7 +330,45 @@ int wmain(int argc, wchar_t** argv) {
 
     wchar_t curPath[32768] = {};
     GetEnvironmentVariableW(L"PATH", curPath, 32768);
-    std::wstring newPath = ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
+    std::wstring gpuPathPrefix;
+    if (!gpuBackend.empty() && gpuBackend != L"native") {
+        wchar_t localApp[MAX_PATH] = {};
+        GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH);
+#if defined(_WIN64)
+        const std::wstring archDir = L"x64";
+#else
+        const std::wstring archDir = L"x86";
+#endif
+        std::wstring rtRoot = std::wstring(localApp) + L"\\WinBridge\\runtimes";
+        if (gpuBackend == L"dxvk" || gpuBackend == L"vkd3d" || gpuBackend == L"lavapipe") {
+            std::wstring dxvkDir = rtRoot + L"\\dxvk\\" + archDir;
+            std::wstring vkd3dDir = rtRoot + L"\\vkd3d-proton\\" + archDir;
+            std::wstring mesaDir = rtRoot + L"\\mesa\\" + archDir;
+            if (GetFileAttributesW(vkd3dDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                gpuPathPrefix += vkd3dDir + L";";
+                SetEnvironmentVariableW(L"WINBRIDGE_VKD3D_DIR", vkd3dDir.c_str());
+            }
+            if (GetFileAttributesW(dxvkDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                gpuPathPrefix += dxvkDir + L";";
+            }
+            if (gpuBackend == L"lavapipe" && GetFileAttributesW(mesaDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                gpuPathPrefix += mesaDir + L";";
+#if defined(_WIN64)
+                std::wstring icdJson = mesaDir + L"\\lvp_icd.x86_64.json";
+#else
+                std::wstring icdJson = mesaDir + L"\\lvp_icd.x86.json";
+#endif
+                if (GetFileAttributesW(icdJson.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                    icdJson = mesaDir + L"\\lvp_icd.json";
+                }
+                if (GetFileAttributesW(icdJson.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    SetEnvironmentVariableW(L"VK_ICD_FILENAMES", icdJson.c_str());
+                    SetEnvironmentVariableW(L"VK_DRIVER_FILES", icdJson.c_str());
+                }
+            }
+        }
+    }
+    std::wstring newPath = gpuPathPrefix + ownDir + L";" + ownDir + L"\\win10_shims;" + curPath;
     SetEnvironmentVariableW(L"PATH", newPath.c_str());
 
     /* On real Win7/8.1, Qt 6.x DirectWrite queries Win10 IDWriteFactory3 and renders tofu boxes

@@ -29,7 +29,12 @@ static void PrintHelp() {
         << L"  certs [status|sync]                  Audit or sync 2026 pinned Root CAs & Schannel TLS 1.2\n"
         << L"  driver status                        Query optional PatchGuard-safe winbridge.sys driver\n"
         << L"  service-redirect <dir>               Deploy local WinBridge shims for Windows Services / Launchers\n"
-        << L"  patch-dlls <dir> [--restore]         Opt-in .wb_bak-backed fixup for sibling DLLs (chrome.dll, Qt6Core.dll)\n";
+        << L"  patch-dlls <dir> [--restore]         Opt-in .wb_bak-backed fixup for sibling DLLs (chrome.dll, Qt6Core.dll)\n"
+        << L"  gpu status                           Check Vulkan, DXVK (D3D8-11->Vk) & vkd3d-proton (D3D12->Vk) runtimes\n"
+        << L"  gpu install [dxvk|dxvk-legacy|vkd3d|all]\n"
+        << L"                                       Auto-fetch official DXVK / vkd3d-proton into LocalAppData\\WinBridge\\runtimes\n"
+        << L"  gpu deploy <app_dir> [all|dxvk|vkd3d|clean]\n"
+        << L"                                       Deploy or remove per-app DXVK / vkd3d-proton DLLs (zero System32 touch)\n";
 }
 
 static int CmdDoctor() {
@@ -71,8 +76,13 @@ static int CmdDoctor() {
         std::wcout << L"WinBridge TLS 1.3:    " << (audit.tls13_capable ? L"Ready" : L"Unavailable") << L"\n";
     }
 
+    HMODULE hVk = LoadLibraryW(L"vulkan-1.dll");
+    std::wcout << L"Vulkan 1.x Runtime:   " << (hVk ? L"AVAILABLE (Hardware/ICD ready for DXVK & vkd3d-proton)\n"
+                                        : L"Not in System32 (use hardware driver or Mesa Lavapipe runtime)\n");
+    if (hVk) FreeLibrary(hVk);
+
     HMODULE hWddm2 = LoadLibraryW(L"d3d12_wddm2.dll");
-    std::wcout << L"WDDM2Win7 Backend:    " << (hWddm2 ? L"Detected\n" : L"Not installed (DX11/DXCore fallback ready)\n");
+    std::wcout << L"D3D12 Backend:        " << (hWddm2 ? L"WDDM2Win7 Detected\n" : L"vkd3d-proton / DXGI 1.6 Proxy Ready\n");
     if (hWddm2) FreeLibrary(hWddm2);
 
     auto profiles = winbridge::ListAppProfiles();
@@ -409,37 +419,124 @@ int wmain(int argc, wchar_t** argv) {
         }
         std::wcout << L"Done. " << (restore ? L"Restored " : L"Patched ") << total << L" DLL(s).\n";
         return 0;
-    } else if (cmd == L"dxvk" && argc >= 3) {
+    } else if ((cmd == L"gpu" || cmd == L"dxvk") && argc >= 3) {
         std::wstring sub = argv[2];
-        wchar_t selfPath[MAX_PATH] = {};
-        GetModuleFileNameW(nullptr, selfPath, MAX_PATH);
-        std::wstring ownDir(selfPath);
-        size_t sl = ownDir.find_last_of(L"\\/");
-        ownDir = (sl == std::wstring::npos) ? L"." : ownDir.substr(0, sl);
-        std::wstring byodDir = (argc >= 5) ? argv[4] : (ownDir + L"\\byod_gpu");
-        const wchar_t* gpuDlls[] = { L"d3d9.dll", L"d3d10core.dll", L"d3d11.dll", L"dxgi.dll", L"d3d12.dll", L"d3d12core.dll" };
+        wchar_t localApp[MAX_PATH] = {};
+        GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH);
+#if defined(_WIN64)
+        const std::wstring archDir = L"x64";
+#else
+        const std::wstring archDir = L"x86";
+#endif
+        std::wstring rtRoot   = std::wstring(localApp) + L"\\WinBridge\\runtimes";
+        std::wstring dxvkDir  = rtRoot + L"\\dxvk\\" + archDir;
+        std::wstring vkd3dDir = rtRoot + L"\\vkd3d-proton\\" + archDir;
+        std::wstring mesaDir  = rtRoot + L"\\mesa\\" + archDir;
+
+        const wchar_t* dxvkDlls[]  = { L"d3d8.dll", L"d3d9.dll", L"d3d10core.dll", L"d3d11.dll", L"dxgi.dll" };
+        const wchar_t* vkd3dDlls[] = { L"d3d12.dll", L"d3d12core.dll" };
+
         if (sub == L"status") {
-            std::wcout << L"WinBridge BYOD DXVK / vkd3d-proton directory: " << byodDir << L"\n";
-            int found = 0;
-            for (const wchar_t* f : gpuDlls) {
-                bool ok = (GetFileAttributesW((byodDir + L"\\" + f).c_str()) != INVALID_FILE_ATTRIBUTES);
-                std::wcout << L"  " << f << L": " << (ok ? L"READY" : L"not staged (drop official DXVK/vkd3d-proton build here)") << L"\n";
-                if (ok) ++found;
+            std::wcout << L"=== WinBridge Proton-Class GPU Stack Status [" << archDir << L"] ===\n";
+            HMODULE hVk = LoadLibraryW(L"vulkan-1.dll");
+            std::wcout << L"Host vulkan-1.dll:  " << (hVk ? L"PRESENT (Vulkan ready)" : L"Not found (install GPU driver or Mesa Lavapipe)") << L"\n";
+            if (hVk) FreeLibrary(hVk);
+
+            int dFound = 0, vFound = 0;
+            std::wcout << L"\n[DXVK - Direct3D 8/9/10/11 -> Vulkan] (" << dxvkDir << L")\n";
+            for (const wchar_t* f : dxvkDlls) {
+                bool ok = (GetFileAttributesW((dxvkDir + L"\\" + f).c_str()) != INVALID_FILE_ATTRIBUTES);
+                std::wcout << L"  " << f << L": " << (ok ? L"READY" : L"not installed") << L"\n";
+                if (ok) ++dFound;
             }
-            std::wcout << L"Total staged BYOD GPU DLLs: " << found << L"/6\n";
+            std::wcout << L"\n[vkd3d-proton - Direct3D 12 -> Vulkan] (" << vkd3dDir << L")\n";
+            for (const wchar_t* f : vkd3dDlls) {
+                bool ok = (GetFileAttributesW((vkd3dDir + L"\\" + f).c_str()) != INVALID_FILE_ATTRIBUTES);
+                std::wcout << L"  " << f << L": " << (ok ? L"READY" : L"not installed") << L"\n";
+                if (ok) ++vFound;
+            }
+            bool hasMesa = (GetFileAttributesW((mesaDir + L"\\vulkan_lvp.dll").c_str()) != INVALID_FILE_ATTRIBUTES) ||
+                           (GetFileAttributesW((mesaDir + L"\\opengl32.dll").c_str()) != INVALID_FILE_ATTRIBUTES);
+            std::wcout << L"\n[Mesa3D / Lavapipe Software Fallback] (" << mesaDir << L"): "
+                       << (hasMesa ? L"READY" : L"not installed") << L"\n";
+            std::wcout << L"\nSummary: DXVK " << dFound << L"/5 | vkd3d-proton " << vFound << L"/2\n";
+            std::wcout << L"Tip: Run `winbridge-cli gpu install all` to auto-fetch official DXVK + vkd3d-proton.\n";
             return 0;
+        } else if (sub == L"install") {
+            std::wstring pkg = (argc >= 4) ? argv[3] : L"all";
+            std::wstring psCmd =
+                L"powershell -NoProfile -ExecutionPolicy Bypass -Command \""
+                L"[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; "
+                L"$rt = Join-Path $env:LOCALAPPDATA 'WinBridge\\runtimes'; "
+                L"$tmp = Join-Path $env:TEMP 'wb_gpu_dl'; New-Item -ItemType Directory -Force $tmp,$rt | Out-Null; ";
+            if (pkg == L"dxvk" || pkg == L"dxvk-legacy" || pkg == L"all") {
+                std::wstring dxvkUrl = (pkg == L"dxvk-legacy")
+                    ? L"https://github.com/doitsujin/dxvk/releases/download/v1.10.3/dxvk-1.10.3.tar.gz"
+                    : L"https://github.com/doitsujin/dxvk/releases/download/v3.2.1/dxvk-3.2.1.tar.gz";
+                psCmd +=
+                    L"Write-Host '[WinBridge GPU] Downloading DXVK from " + dxvkUrl + L"...'; "
+                    L"$tgz = Join-Path $tmp 'dxvk.tar.gz'; Invoke-WebRequest -UseBasicParsing -Uri '" + dxvkUrl + L"' -OutFile $tgz; "
+                    L"$ext = Join-Path $tmp 'dxvk_ext'; New-Item -ItemType Directory -Force $ext | Out-Null; "
+                    L"tar -xzf $tgz -C $ext; "
+                    L"$sub = Get-ChildItem $ext -Directory | Select-Object -First 1; "
+                    L"New-Item -ItemType Directory -Force (Join-Path $rt 'dxvk\\x64'),(Join-Path $rt 'dxvk\\x86') | Out-Null; "
+                    L"Copy-Item (Join-Path $sub.FullName 'x64\\*.dll') (Join-Path $rt 'dxvk\\x64\\') -Force; "
+                    L"Copy-Item (Join-Path $sub.FullName 'x32\\*.dll') (Join-Path $rt 'dxvk\\x86\\') -Force; "
+                    L"Write-Host '[WinBridge GPU] DXVK installed to ' (Join-Path $rt 'dxvk'); ";
+            }
+            if (pkg == L"vkd3d" || pkg == L"all") {
+                psCmd +=
+                    L"Write-Host '[WinBridge GPU] Downloading vkd3d-proton v3.2...'; "
+                    L"$tz = Join-Path $tmp 'vkd3d.tar.zst'; "
+                    L"Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst' -OutFile $tz; "
+                    L"$ext2 = Join-Path $tmp 'vkd3d_ext'; New-Item -ItemType Directory -Force $ext2 | Out-Null; "
+                    L"$sz = 'C:\\Program Files\\7-Zip\\7z.exe'; "
+                    L"if (Test-Path $sz) { "
+                    L"  $tdir = Join-Path $tmp 'vkd3d_tar'; New-Item -ItemType Directory -Force $tdir | Out-Null; "
+                    L"  & $sz x $tz ('-o' + $tdir) -y | Out-Null; "
+                    L"  $tf = Get-ChildItem $tdir -Filter '*.tar' | Select-Object -First 1; "
+                    L"  if ($tf) { & $sz x $tf.FullName ('-o' + $ext2) -y | Out-Null } "
+                    L"} else { tar --zstd -xf $tz -C $ext2 }; "
+                    L"$sub2 = Get-ChildItem $ext2 -Directory | Select-Object -First 1; "
+                    L"New-Item -ItemType Directory -Force (Join-Path $rt 'vkd3d-proton\\x64'),(Join-Path $rt 'vkd3d-proton\\x86') | Out-Null; "
+                    L"Copy-Item (Join-Path $sub2.FullName 'x64\\*.dll') (Join-Path $rt 'vkd3d-proton\\x64\\') -Force; "
+                    L"Copy-Item (Join-Path $sub2.FullName 'x86\\*.dll') (Join-Path $rt 'vkd3d-proton\\x86\\') -Force; "
+                    L"Write-Host '[WinBridge GPU] vkd3d-proton installed to ' (Join-Path $rt 'vkd3d-proton'); ";
+            }
+            psCmd += L"\"";
+            return _wsystem(psCmd.c_str());
         } else if (sub == L"deploy" && argc >= 4) {
             std::wstring dstDir = argv[3];
+            std::wstring mode   = (argc >= 5) ? argv[4] : L"all";
+            if (mode == L"clean") {
+                int removed = 0;
+                for (const wchar_t* f : dxvkDlls)  { if (DeleteFileW((dstDir + L"\\" + f).c_str())) ++removed; }
+                for (const wchar_t* f : vkd3dDlls) { if (DeleteFileW((dstDir + L"\\" + f).c_str())) ++removed; }
+                std::wcout << L"Removed " << removed << L" deployed GPU translation DLL(s) from " << dstDir << L".\n";
+                return 0;
+            }
             int copied = 0;
-            for (const wchar_t* f : gpuDlls) {
-                std::wstring s = byodDir + L"\\" + f;
-                if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES &&
-                    CopyFileW(s.c_str(), (dstDir + L"\\" + f).c_str(), FALSE)) {
-                    std::wcout << L"  [BYOD GPU] Deployed " << f << L" -> " << dstDir << L"\n";
-                    ++copied;
+            if (mode == L"all" || mode == L"dxvk") {
+                for (const wchar_t* f : dxvkDlls) {
+                    std::wstring s = dxvkDir + L"\\" + f;
+                    if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                        CopyFileW(s.c_str(), (dstDir + L"\\" + f).c_str(), FALSE)) {
+                        std::wcout << L"  [DXVK] Deployed " << f << L" -> " << dstDir << L"\n";
+                        ++copied;
+                    }
                 }
             }
-            std::wcout << L"Deployed " << copied << L" BYOD DXVK/vkd3d-proton DLL(s) (System32 untouched).\n";
+            if (mode == L"all" || mode == L"vkd3d") {
+                for (const wchar_t* f : vkd3dDlls) {
+                    std::wstring s = vkd3dDir + L"\\" + f;
+                    if (GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES &&
+                        CopyFileW(s.c_str(), (dstDir + L"\\" + f).c_str(), FALSE)) {
+                        std::wcout << L"  [vkd3d-proton] Deployed " << f << L" -> " << dstDir << L"\n";
+                        ++copied;
+                    }
+                }
+            }
+            std::wcout << L"Deployed " << copied << L" GPU translation DLL(s) (System32 untouched).\n";
             return copied > 0 ? 0 : 1;
         }
     }
