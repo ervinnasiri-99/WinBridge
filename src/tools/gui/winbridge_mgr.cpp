@@ -171,7 +171,7 @@ struct MgrState {
 
 static MgrState g_S;
 
-static const wchar_t* const kForwarders[25] = {
+static const wchar_t* const kForwarders[31] = {
     L"win32u.dll",
     L"dxcore.dll",
     L"d3d12.dll",
@@ -363,7 +363,7 @@ static int CountEnabledShims(uint32_t flags) {
 static int CountInstalledForwarders() {
     std::wstring dir = GetOwnDir() + L"\\win10_shims\\";
     int n = 0;
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 31; ++i) {
         if (FileExistsW(dir + kForwarders[i])) ++n;
     }
     return n;
@@ -1188,16 +1188,16 @@ static float PaintShimsPage(Graphics& g, float colX, float colW, float y,
                 StringAlignmentCenter, StringAlignmentCenter, false);
     y += 56.0f;
 
-    /* 25 Win10 Standalone Forwarder DLLs */
-    DrawTextStr(g, T(L"25 Win10 Bağımsız Forwarder + 891 Bellek-İçi ApiSet", L"25 Win10 Standalone Forwarders + 891 In-Memory ApiSets"),
+    /* 31 Win10 Standalone Forwarder DLLs */
+    DrawTextStr(g, T(L"31 Win10 Bağımsız Forwarder + 891 Bellek-İçi ApiSet", L"31 Win10 Standalone Forwarders + 891 In-Memory ApiSets"),
                 RectF(colX + 4.0f, y, colW, 22.0f), fSec, DS::TextSecondary);
     y += 26.0f;
 
     std::wstring fwdDir = GetOwnDir() + L"\\win10_shims\\";
     float fRowH = 40.0f;
-    RectF fCard(colX, y, colW, fRowH * 25.0f);
+    RectF fCard(colX, y, colW, fRowH * 31.0f);
     DrawCardBox(g, fCard);
-    for (int i = 0; i < 25; ++i) {
+    for (int i = 0; i < 31; ++i) {
         float ry = y + i * fRowH;
         if (i > 0) g.DrawLine(&divPen, colX + 16.0f, ry, colX + colW - 16.0f, ry);
         bool ok = FileExistsW(fwdDir + kForwarders[i]);
